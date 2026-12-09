@@ -8897,7 +8897,7 @@
         const selDuty = document.getElementById('corr-schedule');
 
         if (duties.length === 0) {
-          selDuty.innerHTML = `<option value="">Absensi Harian — Tidak Ada Jadwal</option>`;
+          selDuty.innerHTML = `<option value="">Tidak Ada Jadwal</option>`;
         } else {
           selDuty.innerHTML = duties.map(d => {
             const sub = state.subjects.find(s => s.id === d.subject_id);
