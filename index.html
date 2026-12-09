@@ -4403,6 +4403,7 @@
       // Hitung metrik & ringkasan berbasis GURU (Orang) untuk Kartu Presensi
       let hadirTeacherCount = 0;
       let izinSakitTeacherCount = 0;
+      let campuranTeacherCount = 0;
       let belumHadirTeacherCount = 0;
       const teacherSummaries = [];
 
@@ -4423,7 +4424,11 @@
         const izinRec = tRecs.find(r => r.status === 'Izin' || r.status === 'Sakit');
         const tidakHadirRec = tRecs.find(r => r.status === 'Tidak Hadir');
 
-        if (izinRec) {
+        if (izinRec && hadirRec) {
+          primaryStatus = 'Campuran';
+          checkInTime = hadirRec.waktu_absensi || izinRec.waktu_absensi || '-';
+          campuranTeacherCount++;
+        } else if (izinRec) {
           primaryStatus = izinRec.status;
           checkInTime = izinRec.waktu_absensi || '-';
           izinSakitTeacherCount++;
@@ -4478,6 +4483,7 @@
         scheduledTeacherCount: uniqueScheduledTeacherIds.size,
         hadirTeacherCount,
         izinSakitTeacherCount,
+        campuranTeacherCount,
         belumHadirTeacherCount,
         scheduledCount,
         hadirCount,
@@ -4495,6 +4501,7 @@
       const total = summary.scheduledTeacherCount || 0;
       const hadir = summary.hadirTeacherCount || 0;
       const izin = summary.izinSakitTeacherCount || 0;
+      const campuran = summary.campuranTeacherCount || 0;
       const belum = summary.belumHadirTeacherCount || 0;
 
       const r = 38;
@@ -4511,17 +4518,20 @@
       // Hitung panjang busur lingkaran tiap segmen
       const hadirArc = (hadir / total) * c;
       const izinArc = (izin / total) * c;
+      const campuranArc = (campuran / total) * c;
       const belumArc = (belum / total) * c;
 
       const hadirOffset = 0;
       const izinOffset = -hadirArc;
-      const belumOffset = -(hadirArc + izinArc);
+      const campuranOffset = -(hadirArc + izinArc);
+      const belumOffset = -(hadirArc + izinArc + campuranArc);
 
       return `
         <svg viewBox="0 0 100 100" class="w-36 h-36 sm:w-44 sm:h-44 transform -rotate-90 overflow-visible">
           <circle cx="50" cy="50" r="${r}" fill="none" stroke="#F1F5F9" stroke-width="15" />
           ${hadir > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Hadir" data-color="#2563EB" data-count="${hadir}" cx="50" cy="50" r="${r}" fill="none" stroke="#2563EB" stroke-width="15" stroke-dasharray="${hadirArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${hadirOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
           ${izin > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Izin / Sakit" data-color="#F59E0B" data-count="${izin}" cx="50" cy="50" r="${r}" fill="none" stroke="#F59E0B" stroke-width="15" stroke-dasharray="${izinArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${izinOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
+          ${campuran > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Campuran" data-color="#F97316" data-count="${campuran}" cx="50" cy="50" r="${r}" fill="none" stroke="#F97316" stroke-width="15" stroke-dasharray="${campuranArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${campuranOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
           ${belum > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Belum Absen" data-color="#EF4444" data-count="${belum}" cx="50" cy="50" r="${r}" fill="none" stroke="#EF4444" stroke-width="15" stroke-dasharray="${belumArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${belumOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
         </svg>
       `;
@@ -4644,7 +4654,16 @@
                     <span class="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums">${summary.izinSakitTeacherCount}</span>
                   </div>
 
-                  <!-- Row 3: Belum Absen -->
+                  <!-- Row 3: Status Campuran -->
+                  <div class="flex items-center justify-between gap-4 py-1">
+                    <div class="flex items-center gap-2.5">
+                      <span class="w-3.5 h-3.5 rounded-full bg-[#F97316] shrink-0"></span>
+                      <span class="text-xs sm:text-sm font-medium text-[#475569]">Campuran:</span>
+                    </div>
+                    <span class="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums">${summary.campuranTeacherCount}</span>
+                  </div>
+
+                  <!-- Row 4: Belum Absen -->
                   <div class="flex items-center justify-between gap-4 py-1">
                     <div class="flex items-center gap-2.5">
                       <span class="w-3.5 h-3.5 rounded-full bg-[#EF4444] shrink-0"></span>
