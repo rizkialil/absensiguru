@@ -4531,7 +4531,7 @@
           <circle cx="50" cy="50" r="${r}" fill="none" stroke="#F1F5F9" stroke-width="15" />
           ${hadir > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Hadir" data-color="#2563EB" data-count="${hadir}" cx="50" cy="50" r="${r}" fill="none" stroke="#2563EB" stroke-width="15" stroke-dasharray="${hadirArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${hadirOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
           ${izin > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Izin / Sakit" data-color="#F59E0B" data-count="${izin}" cx="50" cy="50" r="${r}" fill="none" stroke="#F59E0B" stroke-width="15" stroke-dasharray="${izinArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${izinOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
-          ${campuran > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Campuran" data-color="#F97316" data-count="${campuran}" cx="50" cy="50" r="${r}" fill="none" stroke="#F97316" stroke-width="15" stroke-dasharray="${campuranArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${campuranOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
+          ${campuran > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Campuran" data-color="#0F766E" data-count="${campuran}" cx="50" cy="50" r="${r}" fill="none" stroke="#0F766E" stroke-width="15" stroke-dasharray="${campuranArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${campuranOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
           ${belum > 0 ? `<circle class="donut-slice cursor-pointer transition-all duration-200" data-label="Belum Absen" data-color="#EF4444" data-count="${belum}" cx="50" cy="50" r="${r}" fill="none" stroke="#EF4444" stroke-width="15" stroke-dasharray="${belumArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${belumOffset.toFixed(2)}" stroke-linecap="butt" />` : ''}
         </svg>
       `;
@@ -4657,7 +4657,7 @@
                   <!-- Row 3: Status Campuran -->
                   <div class="flex items-center justify-between gap-4 py-1">
                     <div class="flex items-center gap-2.5">
-                      <span class="w-3.5 h-3.5 rounded-full bg-[#F97316] shrink-0"></span>
+                      <span class="w-3.5 h-3.5 rounded-full bg-[#0F766E] shrink-0"></span>
                       <span class="text-xs sm:text-sm font-medium text-[#475569]">Campuran:</span>
                     </div>
                     <span class="text-sm sm:text-base font-bold text-[#0F172A] tabular-nums">${summary.campuranTeacherCount}</span>
