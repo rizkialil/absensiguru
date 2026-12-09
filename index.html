@@ -8904,8 +8904,13 @@
             const cls = state.classes.find(c => c.id === d.class_id);
             const title = sub ? sub.nama_mapel : (d.nama_tugas || 'KBM');
             const loc = cls ? cls.nama_kelas : (d.lokasi || '-');
+            const jamLabel = d.jam_ke
+              ? (d.jam_ke_selesai && Number(d.jam_ke_selesai) !== Number(d.jam_ke)
+                ? `Jam ${d.jam_ke}–${d.jam_ke_selesai}`
+                : `Jam ${d.jam_ke}`)
+              : 'Jam -';
             const isSel = selectedSchId ? d.id === selectedSchId : false;
-            return `<option value="${d.id}" ${isSel ? 'selected' : ''}>${formatJamKeDisplay(d.jam_ke, d.jam_ke_selesai)} — ${title} (${loc})</option>`;
+            return `<option value="${d.id}" ${isSel ? 'selected' : ''}>${jamLabel} · ${title} · ${loc}</option>`;
           }).join('');
         }
         initCustomSelects(selDuty.closest('.custom-select-wrapper')?.parentNode || selDuty.parentNode);
