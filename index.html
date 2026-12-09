@@ -7192,17 +7192,16 @@
             <div class="p-3.5 bg-[#F8FAFC] rounded-2xl border border-[#E2E8F0]/70 space-y-3">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-[#0F172A] flex items-center gap-1.5">
-                  <i data-lucide="clock" class="w-3.5 h-3.5 text-[#2563EB]"></i> Rentang Jam Pelajaran (JP)
+                  <i data-lucide="clock" class="w-3.5 h-3.5 text-[#2563EB]"></i> Rentang Jam Pelajaran
                 </span>
-                <span class="text-[11px] text-[#64748B]">Bisa jam tunggal atau jam gandeng</span>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div>
-                  <label class="block text-[11px] font-bold text-[#475569] mb-1">Mulai Jam Ke *</label>
+                  <label class="block text-[11px] font-bold text-[#475569] mb-1">Mulai *</label>
                   <select id="sch-jamke-mulai" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E2E8F0] text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"></select>
                 </div>
                 <div>
-                  <label class="block text-[11px] font-bold text-[#475569] mb-1">Sampai Jam Ke *</label>
+                  <label class="block text-[11px] font-bold text-[#475569] mb-1">Sampai *</label>
                   <select id="sch-jamke-selesai" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E2E8F0] text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"></select>
                 </div>
                 <div>
@@ -7214,7 +7213,6 @@
                   <input id="sch-selesai" type="time" required value="${sch?.jam_selesai || '08:15'}" class="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E2E8F0] text-xs font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30" />
                 </div>
               </div>
-              <p class="text-[10px] text-[#64748B] italic">Waktu otomatis terisi dari Template Jam Pelajaran hari terpilih, namun tetap bisa disesuaikan manual jika dibutuhkan.</p>
             </div>
 
             <div class="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
@@ -8871,7 +8869,7 @@
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-[#475569] mb-1">Pilih Sesi Mengajar KBM yang Dikoreksi *</label>
+              <label class="block text-xs font-bold text-[#475569] mb-1">Pilih Sesi Mengajar *</label>
               <select id="corr-schedule" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] text-xs font-semibold focus:outline-none">
               </select>
             </div>
@@ -8899,7 +8897,7 @@
         const selDuty = document.getElementById('corr-schedule');
 
         if (duties.length === 0) {
-          selDuty.innerHTML = `<option value="">Tidak ada jadwal KBM (${hariName}) - Absensi Harian Umum</option>`;
+          selDuty.innerHTML = `<option value="">Absensi Harian — Tidak Ada Jadwal</option>`;
         } else {
           selDuty.innerHTML = duties.map(d => {
             const sub = state.subjects.find(s => s.id === d.subject_id);
@@ -8907,7 +8905,7 @@
             const title = sub ? sub.nama_mapel : (d.nama_tugas || 'KBM');
             const loc = cls ? cls.nama_kelas : (d.lokasi || '-');
             const isSel = selectedSchId ? d.id === selectedSchId : false;
-            return `<option value="${d.id}" ${isSel ? 'selected' : ''}>${title} (${d.jam_mulai}–${d.jam_selesai} • ${loc})</option>`;
+            return `<option value="${d.id}" ${isSel ? 'selected' : ''}>${formatJamKeDisplay(d.jam_ke, d.jam_ke_selesai)} — ${title} (${loc})</option>`;
           }).join('');
         }
         initCustomSelects(selDuty.closest('.custom-select-wrapper')?.parentNode || selDuty.parentNode);
