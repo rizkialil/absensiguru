@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hadirguru-v32';
+const CACHE_NAME = 'hadirguru-v34';
 const APP_SHELL = [
   './',
   './index.html',
