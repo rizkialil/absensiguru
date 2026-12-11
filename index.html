@@ -9264,11 +9264,36 @@
         const baris4 = cfg.kop_baris4 ? cfg.kop_baris4.trim() : '';
         const hasLogo = Boolean(cfg.logo_url && cfg.logo_url.trim());
         const jabatanKepala = getJabatanPimpinan(cfg);
+        const statusRincian = new Set(['Terlambat', 'Izin', 'Sakit', 'Tidak Hadir', 'Alpa']);
+        const printDetailRows = recap.rows.flatMap(row => (row.records || [])
+          .filter(rec => statusRincian.has(rec.status))
+          .map(rec => {
+            const sched = state.schedules.find(s => s.id === rec.schedule_id);
+            const sub = state.subjects.find(s => s.id === (rec.subject_id || sched?.subject_id));
+            const cls = state.classes.find(c => c.id === (rec.class_id || sched?.class_id));
+            const jamKe = sched?.jam_ke ?? rec.jam_ke;
+            const jamKeSelesai = sched?.jam_ke_selesai ?? rec.jam_ke_selesai;
+            const sesi = jamKe
+              ? (jamKeSelesai && Number(jamKeSelesai) !== Number(jamKe) ? `Jam ${jamKe}–${jamKeSelesai}` : `Jam ${jamKe}`)
+              : '-';
+
+            return {
+              namaGuru: row.nama_lengkap,
+              tanggalRaw: rec.tanggal || '',
+              tanggal: formatHariTanggalIndo(rec.hari, rec.tanggal),
+              sesi,
+              mapel: sub ? sub.nama_mapel : (rec.nama_tugas || sched?.nama_tugas || 'KBM'),
+              kelas: cls ? cls.nama_kelas : (rec.lokasi || sched?.lokasi || '-'),
+              status: rec.status === 'Alpa' ? 'Tanpa Keterangan' : rec.status,
+              keterangan: rec.catatan_koreksi || '-'
+            };
+          }))
+          .sort((a, b) => `${a.tanggalRaw}${a.namaGuru}${a.sesi}`.localeCompare(`${b.tanggalRaw}${b.namaGuru}${b.sesi}`));
 
         printArea.innerHTML = `
           <style>
             @page {
-              size: A4 portrait;
+              size: A4 landscape;
               margin: 0; /* Menghilangkan otomatis header & footer browser Chrome/Edge */
             }
             @media print {
@@ -9284,7 +9309,7 @@
                 left: 0 !important;
                 top: 0 !important;
                 width: 100% !important;
-                padding: 15mm 15mm !important;
+                padding: 12mm 14mm !important;
                 margin: 0 !important;
                 box-sizing: border-box !important;
               }
@@ -9331,7 +9356,7 @@
               border-collapse: collapse;
               font-size: 11px;
               color: #000000;
-              margin-bottom: 22px;
+              margin-bottom: 16px;
             }
             .tbl-formal th {
               border: 1px solid #000000;
@@ -9356,6 +9381,48 @@
               padding: 6px 4px;
               text-align: center;
               line-height: 1.2;
+            }
+            .detail-section {
+              margin-top: 8px;
+              margin-bottom: 18px;
+            }
+            .detail-title {
+              font-size: 11px;
+              font-weight: bold;
+              text-transform: uppercase;
+              letter-spacing: 0.35px;
+              margin-bottom: 5px;
+            }
+            .tbl-detail {
+              width: 100%;
+              border-collapse: collapse;
+              font-size: 10px;
+              color: #000000;
+            }
+            .tbl-detail th {
+              border: 1px solid #000000;
+              background-color: #f1f5f9;
+              padding: 5px 4px;
+              text-align: center;
+              font-weight: bold;
+              line-height: 1.15;
+            }
+            .tbl-detail thead {
+              display: table-header-group;
+            }
+            .tbl-detail tr {
+              page-break-inside: avoid;
+              page-break-after: auto;
+            }
+            .tbl-detail td {
+              border: 1px solid #000000;
+              padding: 4px;
+              line-height: 1.15;
+              vertical-align: top;
+            }
+            .tbl-detail td.center {
+              text-align: center;
+              white-space: nowrap;
             }
           </style>
 
@@ -9412,6 +9479,39 @@
                 `).join('')}
               </tbody>
             </table>
+
+            <!-- RINCIAN STATUS KHUSUS PER SESI -->
+            <div class="detail-section">
+              <div class="detail-title">Rincian Status Khusus per Sesi</div>
+              <table class="tbl-detail">
+                <thead>
+                  <tr>
+                    <th style="width: 30px;">No</th>
+                    <th style="width: 155px; text-align: left;">Nama Guru</th>
+                    <th style="width: 100px;">Tanggal</th>
+                    <th style="width: 65px;">Sesi</th>
+                    <th style="text-align: left;">Mata Pelajaran / Kelas</th>
+                    <th style="width: 90px;">Status</th>
+                    <th style="width: 220px; text-align: left;">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${printDetailRows.length === 0
+                    ? `<tr><td colspan="7" style="text-align: center; color: #475569;">Tidak ada status khusus pada periode ini.</td></tr>`
+                    : printDetailRows.map((r, idx) => `
+                      <tr>
+                        <td class="center">${idx + 1}</td>
+                        <td>${escapeHtml(r.namaGuru)}</td>
+                        <td class="center">${escapeHtml(r.tanggal)}</td>
+                        <td class="center">${escapeHtml(r.sesi)}</td>
+                        <td>${escapeHtml(r.mapel)} <span style="color: #475569;">· ${escapeHtml(r.kelas)}</span></td>
+                        <td class="center" style="font-weight: bold;">${escapeHtml(r.status)}</td>
+                        <td>${escapeHtml(r.keterangan)}</td>
+                      </tr>
+                    `).join('')}
+                </tbody>
+              </table>
+            </div>
 
             <!-- PENGESAHAN TANDA TANGAN KEDINASAN (KEPALA SEKOLAH) -->
             <div style="display: flex; justify-content: flex-end; margin-top: 25px; font-size: 11.5px; page-break-inside: avoid; line-height: 1.2;">
