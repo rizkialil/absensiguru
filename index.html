@@ -1166,6 +1166,22 @@
         .replace(/'/g, '&#039;');
     }
 
+    function sortTeachersByCode(teachers = []) {
+      return [...teachers].sort((a, b) => {
+        const codeA = String(a?.kode_guru || '').trim();
+        const codeB = String(b?.kode_guru || '').trim();
+
+        if (!codeA && !codeB) return String(a?.nama_lengkap || '').localeCompare(String(b?.nama_lengkap || ''), 'id', { sensitivity: 'base' });
+        if (!codeA) return 1;
+        if (!codeB) return -1;
+
+        const codeOrder = codeA.localeCompare(codeB, 'id', { numeric: true, sensitivity: 'base' });
+        if (codeOrder !== 0) return codeOrder;
+
+        return String(a?.nama_lengkap || '').localeCompare(String(b?.nama_lengkap || ''), 'id', { sensitivity: 'base' });
+      });
+    }
+
     function startButtonLoading(button, loadingText = 'Menyimpan...') {
       if (!button || button.dataset.loading === 'true') return () => {};
 
@@ -5023,7 +5039,7 @@
 
       function getFilteredTeachers() {
         const q = (state.teacherSearch || state.searchGlobal || '').trim().toLowerCase();
-        return state.teachers.filter(t => {
+        return sortTeachersByCode(state.teachers.filter(t => {
           const matchStatus = state.teacherFilterStatus === 'all' || t.status === state.teacherFilterStatus;
           const matchQuery = !q ||
             (t.nama_lengkap || '').toLowerCase().includes(q) ||
@@ -5032,7 +5048,7 @@
             (t.nuptk || '').toLowerCase().includes(q) ||
             (t.nip_nuptk || '').toLowerCase().includes(q);
           return matchStatus && matchQuery;
-        });
+        }));
       }
 
       function updateTableContent() {
@@ -8037,13 +8053,13 @@
 
       function getFilteredTeachers() {
         const q = (state.qrSearch || state.searchGlobal || '').trim().toLowerCase();
-        return state.teachers.filter(t => {
+        return sortTeachersByCode(state.teachers.filter(t => {
           if (!q) return true;
           const tok = state.qrTokens.find(qr => qr.teacher_id === t.id && qr.is_active) || state.qrTokens.find(qr => qr.teacher_id === t.id);
           return (t.nama_lengkap || '').toLowerCase().includes(q) ||
             (t.kode_guru || '').toLowerCase().includes(q) ||
             (tok?.token || '').toLowerCase().includes(q);
-        });
+        }));
       }
 
       function updateTableContent() {
@@ -8254,7 +8270,7 @@
         </div>
       `;
 
-      document.getElementById('btn-qr-print-batch').onclick = () => printTeacherQrCards(state.teachers.filter(t => t.status === 'aktif'));
+      document.getElementById('btn-qr-print-batch').onclick = () => printTeacherQrCards(sortTeachersByCode(state.teachers.filter(t => t.status === 'aktif')));
 
       document.getElementById('qr-page-size').onchange = (e) => {
         state.qrPageSize = Number(e.target.value) || 10;
@@ -9018,9 +9034,9 @@
       const [y, m] = monthStr.split('-').map(Number);
       const monthName = BULAN_LIST[m - 1] || monthStr;
 
-      const targetTeachers = (state.reportTeacherStatus === 'all')
+      const targetTeachers = sortTeachersByCode((state.reportTeacherStatus === 'all')
         ? state.teachers
-        : state.teachers.filter(t => t.status === 'aktif');
+        : state.teachers.filter(t => t.status === 'aktif'));
 
       // Ambil seluruh rekap absensi KBM pada bulan terpilih
       const monthRecords = state.attendanceRecords.filter(r => (r.tanggal || '').startsWith(monthStr) && (!r.kategori || r.kategori === 'KBM_REGULER'));
