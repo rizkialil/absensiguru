@@ -9487,24 +9487,26 @@
                 <thead>
                   <tr>
                     <th style="width: 30px;">No</th>
-                    <th style="width: 155px; text-align: left;">Nama Guru</th>
-                    <th style="width: 100px;">Tanggal</th>
+                    <th style="width: 155px;">Nama Guru</th>
+                    <th style="width: 110px;">Hari/Tanggal</th>
                     <th style="width: 65px;">Sesi</th>
-                    <th style="text-align: left;">Mata Pelajaran / Kelas</th>
+                    <th style="width: 220px;">Mata Pelajaran</th>
+                    <th style="width: 105px;">Kelas</th>
                     <th style="width: 90px;">Status</th>
-                    <th style="width: 220px; text-align: left;">Keterangan</th>
+                    <th style="width: 220px;">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${printDetailRows.length === 0
-                    ? `<tr><td colspan="7" style="text-align: center; color: #475569;">Tidak ada status khusus pada periode ini.</td></tr>`
+                    ? `<tr><td colspan="8" style="text-align: center; color: #475569;">Tidak ada status khusus pada periode ini.</td></tr>`
                     : printDetailRows.map((r, idx) => `
                       <tr>
                         <td class="center">${idx + 1}</td>
                         <td>${escapeHtml(r.namaGuru)}</td>
-                        <td class="center">${escapeHtml(r.tanggal)}</td>
+                        <td style="text-align: left; white-space: nowrap;">${escapeHtml(r.tanggal)}</td>
                         <td class="center">${escapeHtml(r.sesi)}</td>
-                        <td>${escapeHtml(r.mapel)} <span style="color: #475569;">· ${escapeHtml(r.kelas)}</span></td>
+                        <td>${escapeHtml(r.mapel)}</td>
+                        <td class="center">${escapeHtml(r.kelas)}</td>
                         <td class="center" style="font-weight: bold;">${escapeHtml(r.status)}</td>
                         <td>${escapeHtml(r.keterangan)}</td>
                       </tr>
