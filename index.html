@@ -1183,6 +1183,25 @@
       });
     }
 
+    function getSubjectInputOrder(subject, fallbackIndex = 0) {
+      const order = Number(subject?.urutan_input);
+      return Number.isFinite(order) && order > 0 ? order : fallbackIndex + 1;
+    }
+
+    function sortSubjectsByInputOrder(subjects = []) {
+      return subjects
+        .map((subject, index) => ({ subject, index, order: getSubjectInputOrder(subject, index) }))
+        .sort((a, b) => a.order - b.order || a.index - b.index)
+        .map(item => item.subject);
+    }
+
+    function getNextSubjectInputOrder() {
+      return state.subjects.reduce(
+        (maxOrder, subject, index) => Math.max(maxOrder, getSubjectInputOrder(subject, index)),
+        0
+      ) + 1;
+    }
+
     function startButtonLoading(button, loadingText = 'Menyimpan...') {
       if (!button || button.dataset.loading === 'true') return () => {};
 
@@ -6086,7 +6105,7 @@
 
       function getFilteredSubjects() {
         const q = (state.subjectSearch || state.searchGlobal || '').trim().toLowerCase();
-        return state.subjects.filter(s => {
+        return sortSubjectsByInputOrder(state.subjects).filter(s => {
           return !q ||
             (s.kode_mapel || '').toLowerCase().includes(q) ||
             (s.nama_mapel || '').toLowerCase().includes(q);
@@ -6200,7 +6219,17 @@
           </div>
 
           <div class="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-sm border border-[#E2E8F0] space-y-3.5 sm:space-y-4">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-subject-download-template" class="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-white border border-[#BFDBFE] text-[#2563EB] hover:bg-[#EFF6FF] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition shrink-0">
+                  <i data-lucide="download" class="w-4 h-4 shrink-0"></i>
+                  <span>Template Excel</span>
+                </button>
+                <button id="btn-subject-import-excel" class="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition shrink-0">
+                  <i data-lucide="file-up" class="w-4 h-4 shrink-0"></i>
+                  <span>Impor Excel</span>
+                </button>
+              </div>
               <button id="btn-add-subject" class="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition shrink-0">
                 <i data-lucide="plus" class="w-4 h-4 shrink-0"></i>
                 <span>Tambah Mapel</span>
@@ -6292,9 +6321,19 @@
           const stopLoading = startButtonLoading(e.submitter || e.currentTarget.querySelector('button[type="submit"]'));
           try {
             if (sub) {
-              await dbAdapter.setDocument('subjects', sub.id, { kode_mapel, nama_mapel, status });
+              await dbAdapter.setDocument('subjects', sub.id, {
+                kode_mapel,
+                nama_mapel,
+                status,
+                urutan_input: getSubjectInputOrder(sub, state.subjects.indexOf(sub))
+              });
             } else {
-              await dbAdapter.addDocument('subjects', { kode_mapel, nama_mapel, status });
+              await dbAdapter.addDocument('subjects', {
+                kode_mapel,
+                nama_mapel,
+                status,
+                urutan_input: getNextSubjectInputOrder()
+              });
             }
             await recordAuditLog({ aksi: sub ? 'UPDATE_SUBJECT' : 'CREATE_SUBJECT', entitas: 'subjects', target_id: kode_mapel, detail_perubahan: `${kode_mapel} - ${nama_mapel}` });
             closeModal();
@@ -6306,7 +6345,200 @@
         };
       };
 
+      const downloadSubjectTemplate = async () => {
+        if (!window.XLSX) {
+          showToast('Library Excel belum siap.', 'error');
+          return;
+        }
+
+        const headers = ['kode_mapel', 'nama_mapel', 'status'];
+        const sampleRows = [
+          ['MTK', 'Matematika Wajib', 'aktif'],
+          ['BIN', 'Bahasa Indonesia', 'aktif']
+        ];
+        const wsTemplate = buildStyledExcelSheet(headers, sampleRows, {
+          colWidths: [18, 34, 14],
+          textCols: [0, 2],
+          centerCols: [0, 2],
+          extraBlankRows: 20
+        });
+
+        const guideRows = [
+          ['kode_mapel', 'WAJIB', 'MTK', 'Kode unik mata pelajaran. Tidak boleh sama dengan mapel lain.'],
+          ['nama_mapel', 'WAJIB', 'Matematika Wajib', 'Nama mata pelajaran yang akan ditampilkan di aplikasi.'],
+          ['status', 'Opsional', 'aktif / nonaktif', 'Isi "aktif" atau "nonaktif". Jika kosong, otomatis diisi "aktif".']
+        ];
+        const existingSubjectRows = sortSubjectsByInputOrder(state.subjects).map((s, idx) => [
+          String(idx + 1),
+          s.kode_mapel || '-',
+          s.nama_mapel || '-',
+          (s.status || 'aktif').toUpperCase()
+        ]);
+        const wsGuide = buildGuideAndReferenceSheet(
+          'PANDUAN PENGISIAN TEMPLATE MATA PELAJARAN',
+          'Isi data pada Sheet "Template_Mapel" mulai baris ke-2. Hapus atau timpa baris contoh sebelum mengunggah.',
+          guideRows,
+          [{
+            title: `REFERENSI KODE MAPEL YANG SUDAH TERDAFTAR (${existingSubjectRows.length} Mapel — Hindari Duplikasi Kode)`,
+            headers: ['No.', 'Kode Mapel Terpakai', 'Nama Mata Pelajaran', 'Status'],
+            rows: existingSubjectRows
+          }]
+        );
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, wsTemplate, 'Template_Mapel');
+        XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk_&_Referensi');
+        try {
+          await downloadWorkbookWithFrozenHeaders(wb, 'Template_Impor_Data_Mapel.xlsx', [0]);
+          showToast('Template Excel mata pelajaran berhasil diunduh.', 'success');
+        } catch (error) {
+          console.error('Gagal membuat template mata pelajaran:', error);
+          showToast('Template gagal dibuat. Periksa koneksi internet lalu coba lagi.', 'error');
+        }
+      };
+
+      const openSubjectExcelImportModal = () => {
+        let validatedRows = [];
+
+        openModal(`
+          <div class="p-6">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-[#E2E8F0]">
+              <div>
+                <h3 class="text-lg font-extrabold text-[#0F172A]">Impor Data Mata Pelajaran</h3>
+                <p class="text-xs text-[#64748B] mt-1">Gunakan template Excel agar urutan mapel mengikuti urutan baris input.</p>
+              </div>
+              <button type="button" onclick="closeModal()" class="p-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#64748B] hover:text-[#0F172A] transition" aria-label="Tutup"><i data-lucide="x" class="w-4 h-4"></i></button>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] mb-4">
+              <p class="text-xs text-[#475569]">Kolom wajib: <span class="font-bold text-[#2563EB]">kode_mapel</span> dan <span class="font-bold text-[#2563EB]">nama_mapel</span>. Kode yang sudah terdaftar atau berulang dalam file akan dilewati.</p>
+            </div>
+
+            <div class="mb-4">
+              <label class="block text-xs font-bold text-[#475569] mb-1.5">Pilih File Excel (.xlsx / .xls)</label>
+              <input id="input-subject-excel-file" type="file" accept=".xlsx,.xls" class="w-full text-xs text-[#475569] file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#2563EB] file:text-white hover:file:bg-[#1D4ED8] cursor-pointer" />
+            </div>
+
+            <div id="subject-import-preview-area" class="space-y-3">
+              <div class="flex justify-end pt-2 border-t border-[#E2E8F0] mt-4">
+                <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] text-xs font-bold text-[#475569] transition">Batal</button>
+              </div>
+            </div>
+          </div>
+        `, 'max-w-3xl');
+
+        if (window.lucide) lucide.createIcons();
+
+        document.getElementById('input-subject-excel-file').onchange = (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (evt) => {
+            try {
+              const wb = XLSX.read(evt.target.result, { type: 'binary' });
+              const sheet = wb.Sheets[wb.SheetNames[0]];
+              const rawJsonAll = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+              const rawJson = rawJsonAll.filter(r => Object.values(r).some(v => String(v ?? '').trim() !== ''));
+              const previewArea = document.getElementById('subject-import-preview-area');
+
+              if (rawJson.length === 0) {
+                previewArea.innerHTML = `<p class="text-xs text-rose-600 font-bold">File Excel kosong atau belum ada baris data yang diisi.</p>`;
+                return;
+              }
+
+              const firstKeys = Object.keys(normalizeExcelRowKeys(rawJson[0]));
+              if (!firstKeys.includes('kode_mapel') || !firstKeys.includes('nama_mapel')) {
+                previewArea.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold">Struktur kolom tidak sesuai! Wajib memiliki kolom: <code>kode_mapel</code> dan <code>nama_mapel</code>.</div>`;
+                return;
+              }
+
+              const seenCodes = new Set(state.subjects.map(s => String(s.kode_mapel || '').trim().toUpperCase()).filter(Boolean));
+              validatedRows = rawJson.map((rawRow, idx) => {
+                const row = normalizeExcelRowKeys(rawRow);
+                const kode = String(row.kode_mapel || '').trim().toUpperCase();
+                const nama = String(row.nama_mapel || '').trim();
+                const status = String(row.status || 'aktif').trim().toLowerCase() === 'nonaktif' ? 'nonaktif' : 'aktif';
+                let error = '';
+                if (!kode || !nama) error = 'Kode & nama wajib diisi';
+                else if (seenCodes.has(kode)) error = `Duplikasi kode (${kode})`;
+                else seenCodes.add(kode);
+                return { rowNum: idx + 2, kode, nama, status, valid: !error, error };
+              });
+
+              const validCount = validatedRows.filter(r => r.valid).length;
+              const invalidCount = validatedRows.length - validCount;
+              previewArea.innerHTML = `
+                <div class="flex items-center justify-between text-xs font-bold">
+                  <span>Pratinjau Data (${validatedRows.length} baris)</span>
+                  <div class="flex gap-2">
+                    <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">Valid: ${validCount}</span>
+                    <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700">Gagal/Duplikat: ${invalidCount}</span>
+                  </div>
+                </div>
+                <div class="max-h-56 overflow-auto border border-[#E2E8F0] rounded-2xl">
+                  <table class="w-full text-left text-xs min-w-[520px]">
+                    <thead class="bg-[#F8FAFC] text-[11px] font-bold text-[#94A3B8] whitespace-nowrap">
+                      <tr><th class="p-2.5">Baris</th><th class="p-2.5">Kode</th><th class="p-2.5">Nama Mata Pelajaran</th><th class="p-2.5">Status</th><th class="p-2.5">Validasi</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-[#E2E8F0]">
+                      ${validatedRows.map(r => `
+                        <tr>
+                          <td class="p-2.5">${r.rowNum}</td>
+                          <td class="p-2.5 font-bold">${escapeHtml(r.kode)}</td>
+                          <td class="p-2.5">${escapeHtml(r.nama)}</td>
+                          <td class="p-2.5">${r.status.toUpperCase()}</td>
+                          <td class="p-2.5">${r.valid ? '<span class="text-emerald-600 font-bold">Siap Impor</span>' : `<span class="text-rose-600 font-bold">${escapeHtml(r.error)}</span>`}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+                  <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] text-xs font-bold text-[#475569] transition">Batal</button>
+                  <button id="btn-confirm-subject-import" ${validCount === 0 ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:bg-[#E2E8F0] text-white text-xs font-bold transition shadow-sm">Konfirmasi Impor (${validCount} Mapel Valid)</button>
+                </div>
+              `;
+
+              const btnConfirm = document.getElementById('btn-confirm-subject-import');
+              if (btnConfirm) {
+                btnConfirm.onclick = async () => {
+                  const stopLoading = startButtonLoading(btnConfirm, 'Mengimpor...');
+                  try {
+                    const toInsert = validatedRows.filter(r => r.valid);
+                    let nextOrder = getNextSubjectInputOrder();
+                    for (const item of toInsert) {
+                      await dbAdapter.addDocument('subjects', {
+                        kode_mapel: item.kode,
+                        nama_mapel: item.nama,
+                        status: item.status,
+                        urutan_input: nextOrder++
+                      });
+                    }
+                    await recordAuditLog({
+                      aksi: 'IMPORT_SUBJECTS_EXCEL',
+                      entitas: 'subjects',
+                      target_id: 'BATCH',
+                      detail_perubahan: `Impor massal mata pelajaran: ${toInsert.length} berhasil, ${invalidCount} dilewati`
+                    });
+                    closeModal();
+                    showToast(`Impor selesai: ${toInsert.length} berhasil, ${invalidCount} gagal/duplikat.`, 'success');
+                    renderAdminTabContent();
+                  } finally {
+                    stopLoading();
+                  }
+                };
+              }
+            } catch (err) {
+              showToast('Gagal membaca file Excel: ' + err.message, 'error');
+            }
+          };
+          reader.readAsBinaryString(file);
+        };
+      };
+
       document.getElementById('btn-add-subject').onclick = () => openSubModal(null);
+      document.getElementById('btn-subject-download-template').onclick = downloadSubjectTemplate;
+      document.getElementById('btn-subject-import-excel').onclick = openSubjectExcelImportModal;
       document.getElementById('sub-page-size').onchange = (e) => {
         state.subjectPageSize = Number(e.target.value) || 10;
         currentPage = 1;
