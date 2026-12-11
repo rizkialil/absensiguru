@@ -73,6 +73,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
@@ -5563,8 +5564,7 @@
         headerColor = '2563EB',
         headerHeight = 28,
         rowHeight = 22,
-        extraBlankRows = 0,
-        freezeHeader = false
+        extraBlankRows = 0
       } = options;
 
       const aoa = [headers, ...rows];
@@ -5635,8 +5635,44 @@
       });
 
       ws['!rows'] = aoa.map((_, r) => ({ hpt: r === 0 ? headerHeight : rowHeight }));
-      if (freezeHeader) ws['!freeze'] = 'A2';
       return ws;
+    }
+
+    function injectFrozenHeaderIntoWorksheetXml(xml) {
+      const freezeMarkup = '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/>';
+      const sheetViewsMarkup = `<sheetViews><sheetView workbookViewId="0">${freezeMarkup}</sheetView></sheetViews>`;
+
+      if (/<sheetViews\b[\s\S]*?<\/sheetViews>/.test(xml)) {
+        return xml.replace(/<sheetViews\b[\s\S]*?<\/sheetViews>/, sheetViewsMarkup);
+      }
+
+      return xml.replace(/(<dimension\b[^>]*\/>)\s*/, `$1${sheetViewsMarkup}`);
+    }
+
+    async function downloadWorkbookWithFrozenHeaders(workbook, filename, frozenSheetIndexes = [0]) {
+      if (!window.JSZip) throw new Error('Library freeze pane belum siap.');
+
+      const workbookData = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+      const zip = await window.JSZip.loadAsync(workbookData);
+
+      for (const sheetIndex of frozenSheetIndexes) {
+        const sheetPath = `xl/worksheets/sheet${Number(sheetIndex) + 1}.xml`;
+        const sheetFile = zip.file(sheetPath);
+        if (!sheetFile) continue;
+
+        const sheetXml = await sheetFile.async('string');
+        zip.file(sheetPath, injectFrozenHeaderIntoWorksheetXml(sheetXml));
+      }
+
+      const outputBlob = await zip.generateAsync({ type: 'blob' });
+      const downloadUrl = URL.createObjectURL(outputBlob);
+      const anchor = document.createElement('a');
+      anchor.href = downloadUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
     }
 
     function buildGuideAndReferenceSheet(title, subtitle, guideRows, refSections = []) {
@@ -5834,7 +5870,7 @@
 
       if (window.lucide) lucide.createIcons();
 
-      document.getElementById('btn-dl-teacher-template').onclick = () => {
+      document.getElementById('btn-dl-teacher-template').onclick = async () => {
         if (!window.XLSX) {
           showToast('Library Excel belum siap.', 'error');
           return;
@@ -5854,8 +5890,7 @@
           colWidths: [14, 30, 15, 22, 20, 17, 32, 12],
           textCols: [0, 3, 4, 5],
           centerCols: [0, 2, 7],
-          extraBlankRows: 15,
-          freezeHeader: true
+          extraBlankRows: 15
         });
 
         const guideRows = [
@@ -5892,8 +5927,13 @@
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, wsTemplate, 'Template_Guru');
         XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk_&_Referensi');
-        XLSX.writeFile(wb, 'Template_Impor_Data_Guru.xlsx');
-        showToast('Template Excel Data Guru berhasil diunduh.', 'success');
+        try {
+          await downloadWorkbookWithFrozenHeaders(wb, 'Template_Impor_Data_Guru.xlsx', [0]);
+          showToast('Template Excel Data Guru berhasil diunduh.', 'success');
+        } catch (error) {
+          console.error('Gagal menambahkan freeze pane pada template data guru:', error);
+          showToast('Template gagal dibuat. Periksa koneksi internet lalu coba lagi.', 'error');
+        }
       };
 
       document.getElementById('input-teacher-excel-file').onchange = (e) => {
@@ -7798,7 +7838,7 @@
 
       lucide.createIcons();
 
-      document.getElementById('btn-dl-sch-template').onclick = () => {
+      document.getElementById('btn-dl-sch-template').onclick = async () => {
         if (!window.XLSX) {
           showToast('Library Excel belum siap.', 'error');
           return;
@@ -7825,8 +7865,7 @@
           colWidths: [14, 13, 15, 16, 12, 14, 14],
           textCols: [0, 2, 3, 4, 5, 6],
           centerCols: [0, 1, 2, 3, 4, 5, 6],
-          extraBlankRows: 20,
-          freezeHeader: true
+          extraBlankRows: 20
         });
 
         const guideRows = [
@@ -7875,8 +7914,13 @@
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, wsTemplate, 'Template_Jadwal_KBM');
         XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk_&_Referensi');
-        XLSX.writeFile(wb, 'Template_Jadwal_KBM_Guru.xlsx');
-        showToast('Template Excel Jadwal KBM berhasil diunduh.', 'success');
+        try {
+          await downloadWorkbookWithFrozenHeaders(wb, 'Template_Jadwal_KBM_Guru.xlsx', [0]);
+          showToast('Template Excel Jadwal KBM berhasil diunduh.', 'success');
+        } catch (error) {
+          console.error('Gagal menambahkan freeze pane pada template jadwal KBM:', error);
+          showToast('Template gagal dibuat. Periksa koneksi internet lalu coba lagi.', 'error');
+        }
       };
 
       document.getElementById('input-sch-excel-file').onchange = (e) => {
