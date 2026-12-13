@@ -2457,19 +2457,22 @@
     // THEME MANAGER (DARK / LIGHT / AUTO MODE)
     // =========================================================================
     function getAppTheme() {
-      return localStorage.getItem('rz_theme') || (state?.settings?.app_theme || 'light');
+      const savedTheme = localStorage.getItem('rz_theme');
+      return ['light', 'dark', 'auto'].includes(savedTheme) ? savedTheme : 'light';
     }
 
     function setAppTheme(theme) {
-      localStorage.setItem('rz_theme', theme);
-      if (state && state.settings) {
-        state.settings.app_theme = theme;
-      }
-      const isDark = theme === 'dark' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      const normalizedTheme = ['light', 'dark', 'auto'].includes(theme) ? theme : 'light';
+      localStorage.setItem('rz_theme', normalizedTheme);
+      const isDark = normalizedTheme === 'dark' || (normalizedTheme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       if (isDark) {
         document.documentElement.classList.add('dark');
       } else {
         document.documentElement.classList.remove('dark');
+      }
+      const themeSelect = document.getElementById('set-app-theme');
+      if (themeSelect && themeSelect.value !== normalizedTheme) {
+        themeSelect.value = normalizedTheme;
       }
       updateThemeButtons();
     }
@@ -10230,11 +10233,11 @@
               </div>
 
               <div>
-                <label class="block text-xs font-bold text-[#475569] mb-1">Tema Aplikasi</label>
+                <label class="block text-xs font-bold text-[#475569] mb-1">Tema Perangkat</label>
                 <select id="set-app-theme" class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs font-bold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25">
-                  <option value="light" ${(cfg.app_theme || getAppTheme()) === 'light' ? 'selected' : ''}>Terang</option>
-                  <option value="dark" ${(cfg.app_theme || getAppTheme()) === 'dark' ? 'selected' : ''}>Gelap</option>
-                  <option value="auto" ${(cfg.app_theme || getAppTheme()) === 'auto' ? 'selected' : ''}>Otomatis</option>
+                  <option value="light" ${getAppTheme() === 'light' ? 'selected' : ''}>Terang</option>
+                  <option value="dark" ${getAppTheme() === 'dark' ? 'selected' : ''}>Gelap</option>
+                  <option value="auto" ${getAppTheme() === 'auto' ? 'selected' : ''}>Otomatis</option>
                 </select>
               </div>
             </div>
@@ -10534,7 +10537,6 @@
         e.preventDefault();
         const hari_kerja = Array.from(document.querySelectorAll('input[name="hari_kerja"]:checked')).map(el => el.value);
         const mode_toleransi = document.getElementById('set-mode-toleransi').value;
-        const app_theme = document.getElementById('set-app-theme') ? document.getElementById('set-app-theme').value : getAppTheme();
         const geofence_enabled = document.getElementById('set-geofence-enabled').checked;
         const geofence_latitude = document.getElementById('set-geofence-latitude').value.trim();
         const geofence_longitude = document.getElementById('set-geofence-longitude').value.trim();
@@ -10554,11 +10556,11 @@
 
         const stopLoading = startButtonLoading(document.getElementById('btn-save-settings'), 'Menyimpan...');
         try {
+          const { app_theme: _legacyGlobalTheme, ...settingsWithoutTheme } = cfg;
           const updated = {
-            ...cfg,
+            ...settingsWithoutTheme,
             nama_instansi: document.getElementById('set-nama-instansi').value.trim(),
             logo_url: document.getElementById('set-logo-url').value.trim(),
-            app_theme,
             geofence_enabled,
             geofence_latitude,
             geofence_longitude,
