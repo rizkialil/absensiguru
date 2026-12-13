@@ -7531,7 +7531,7 @@
               <div>
                 <label class="block text-xs font-bold text-[#475569] mb-1">Guru *</label>
                 <select id="sch-teacher" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30">
-                  ${state.teachers.filter(t => t.status === 'aktif').map(t => `<option value="${t.id}" ${sch?.teacher_id === t.id ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
+                  ${sortTeachersByCode(state.teachers.filter(t => t.status === 'aktif')).map(t => `<option value="${t.id}" ${sch?.teacher_id === t.id ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -7546,7 +7546,7 @@
               <div>
                 <label class="block text-xs font-bold text-[#475569] mb-1">Mata Pelajaran *</label>
                 <select id="sch-subject" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30">
-                  ${state.subjects.filter(s => s.status === 'aktif').map(s => `<option value="${s.id}" ${sch?.subject_id === s.id ? 'selected' : ''}>${escapeHtml(s.nama_mapel)}</option>`).join('')}
+                  ${sortSubjectsByInputOrder(state.subjects.filter(s => s.status === 'aktif')).map(s => `<option value="${s.id}" ${sch?.subject_id === s.id ? 'selected' : ''}>${escapeHtml(s.nama_mapel)}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -9284,7 +9284,7 @@
             <div>
               <label class="block text-xs font-bold text-[#475569] mb-1">Pilih Guru *</label>
               <select id="corr-teacher" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] text-xs font-semibold">
-                ${state.teachers.filter(t => t.status === 'aktif').map(t => `<option value="${t.id}" ${t.id === teacherId ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
+                ${sortTeachersByCode(state.teachers.filter(t => t.status === 'aktif')).map(t => `<option value="${t.id}" ${t.id === teacherId ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
               </select>
             </div>
 
