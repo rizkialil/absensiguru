@@ -1646,6 +1646,41 @@
         return documents.map(item => item.id);
       },
 
+      async replaceDocument(colName, docId, data) {
+        if (IS_PREVIEW) {
+          const arr = this._getStateArray(colName);
+          const idx = arr.findIndex(item => item.id === docId);
+          if (idx >= 0) arr[idx] = { id: docId, ...data };
+          else arr.push({ id: docId, ...data });
+          await this.syncPreview();
+          return docId;
+        }
+        await setDoc(doc(fbDb, colName, docId), data);
+        await this.getAll();
+        return docId;
+      },
+
+      async deleteDocuments(colName, docIds = []) {
+        const ids = [...new Set((docIds || []).filter(Boolean))];
+        if (ids.length === 0) return [];
+
+        if (IS_PREVIEW) {
+          const arr = this._getStateArray(colName);
+          ids.forEach(id => {
+            const idx = arr.findIndex(item => item.id === id);
+            if (idx >= 0) arr.splice(idx, 1);
+          });
+          await this.syncPreview();
+          return ids;
+        }
+
+        const batch = writeBatch(fbDb);
+        ids.forEach(id => batch.delete(doc(fbDb, colName, id)));
+        await batch.commit();
+        await this.getAll();
+        return ids;
+      },
+
       async addDocument(colName, data) {
         if (IS_PREVIEW) {
           const newId = 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
@@ -9023,6 +9058,12 @@
               const k = getKategoriInfo(rec.kategori || 'KBM_REGULER');
               const sub = state.subjects.find(s => s.id === rec.subject_id);
               const mapelNama = sub ? sub.nama_mapel : (rec.nama_tugas || k.label || '-');
+              const canRestore = Boolean(rec.koreksi_asal && typeof rec.koreksi_asal === 'object' && rec.koreksi_asal.status);
+              const revertTooltip = canRestore ? 'Batalkan Koreksi & Kembalikan Absensi' : 'Hapus Rekaman Koreksi Lama';
+              const revertIcon = canRestore ? 'rotate-ccw' : 'trash-2';
+              const revertClass = canRestore
+                ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                : 'bg-[#DC2626] hover:bg-[#B91C1C]';
               return `
                 <tr class="hover:bg-[#F8FAFC]/70 transition">
                   <td class="py-3 px-3 sm:px-4 text-center text-[#475569] font-medium">${rowNo}</td>
@@ -9042,9 +9083,14 @@
                     ${escapeHtml(rec.catatan_koreksi || '-')}
                   </td>
                   <td class="py-3 px-3 sm:px-4 text-center whitespace-nowrap">
-                    <button data-edit-corr-tid="${rec.teacher_id}" data-edit-corr-date="${rec.tanggal}" data-edit-corr-st="${rec.status}" data-edit-corr-schid="${rec.schedule_id || ''}" data-tooltip="Ubah Koreksi / Izin" class="btn-edit-corr w-8 h-8 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white inline-flex items-center justify-center shadow-xs active:scale-90 transition">
-                      <i data-lucide="pencil" class="w-4 h-4"></i>
-                    </button>
+                    <div class="inline-flex items-center justify-center gap-1.5">
+                      <button data-edit-corr-tid="${rec.teacher_id}" data-edit-corr-date="${rec.tanggal}" data-edit-corr-st="${rec.status}" data-edit-corr-schid="${rec.schedule_id || ''}" data-tooltip="Ubah Koreksi / Izin" class="btn-edit-corr w-8 h-8 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white inline-flex items-center justify-center shadow-xs active:scale-90 transition">
+                        <i data-lucide="pencil" class="w-4 h-4"></i>
+                      </button>
+                      <button data-revert-corr-id="${rec.id}" data-revert-can-restore="${canRestore ? 'true' : 'false'}" data-tooltip="${revertTooltip}" class="btn-revert-corr w-8 h-8 rounded-lg ${revertClass} text-white inline-flex items-center justify-center shadow-xs active:scale-90 transition">
+                        <i data-lucide="${revertIcon}" class="w-4 h-4"></i>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               `;
@@ -9095,6 +9141,55 @@
               currentStatus: b.dataset.editCorrSt,
               scheduleId: b.dataset.editCorrSchid
             });
+          });
+          tbodyEl.querySelectorAll('.btn-revert-corr').forEach(b => {
+            b.onclick = () => {
+              const rec = state.attendanceRecords.find(item => item.id === b.dataset.revertCorrId);
+              if (!rec) {
+                showToast('Rekaman koreksi tidak ditemukan.', 'error');
+                return;
+              }
+
+              const teacher = state.teachers.find(t => t.id === rec.teacher_id);
+              const canRestore = b.dataset.revertCanRestore === 'true' && rec.koreksi_asal && typeof rec.koreksi_asal === 'object';
+              confirmDialog({
+                title: canRestore ? 'Batalkan Koreksi' : 'Hapus Rekaman Koreksi Lama',
+                message: canRestore
+                  ? `Kembalikan absensi ${teacher?.nama_lengkap || '-'} pada ${formatHariTanggalIndo(rec.hari, rec.tanggal)} ke data sebelum dikoreksi?`
+                  : `Data asal sebelum koreksi untuk ${teacher?.nama_lengkap || '-'} pada ${formatHariTanggalIndo(rec.hari, rec.tanggal)} tidak tersedia. Rekaman koreksi ini akan dihapus dan tidak dapat dipulihkan. Lanjutkan?`,
+                confirmText: canRestore ? 'Ya, Batalkan' : 'Ya, Hapus',
+                danger: !canRestore,
+                icon: canRestore ? 'rotate-ccw' : 'trash-2',
+                onConfirm: async () => {
+                  if (canRestore) {
+                    const restoredData = { ...rec.koreksi_asal };
+                    delete restoredData.id;
+                    delete restoredData.koreksi_asal;
+                    delete restoredData.koreksi_dibuat_at;
+                    await dbAdapter.replaceDocument('attendance_records', rec.id, restoredData);
+                    await recordAuditLog({
+                      aksi: 'REVERT_ATTENDANCE_CORRECTION',
+                      entitas: 'attendance_records',
+                      target_id: rec.id,
+                      detail_perubahan: `Koreksi absensi ${teacher?.nama_lengkap || rec.teacher_id} pada ${rec.tanggal} dikembalikan ke data sebelum koreksi`,
+                      alasan: 'Pembatalan koreksi oleh Admin'
+                    });
+                    showToast('Koreksi dibatalkan dan data absensi sebelumnya dipulihkan.', 'success');
+                  } else {
+                    await dbAdapter.deleteDocument('attendance_records', rec.id);
+                    await recordAuditLog({
+                      aksi: 'DELETE_LEGACY_CORRECTION',
+                      entitas: 'attendance_records',
+                      target_id: rec.id,
+                      detail_perubahan: `Rekaman koreksi lama ${teacher?.nama_lengkap || rec.teacher_id} pada ${rec.tanggal} dihapus`,
+                      alasan: 'Data asal sebelum koreksi tidak tersedia'
+                    });
+                    showToast('Rekaman koreksi lama berhasil dihapus.', 'success');
+                  }
+                  renderAdminTabContent();
+                }
+              });
+            };
           });
         }
 
@@ -9299,6 +9394,15 @@
             const katInfo = getKategoriInfo(kat);
             const taskName = sched?.nama_tugas || (sub ? sub.nama_mapel : katInfo.label);
             const taskLoc = sched?.lokasi || (cls ? cls.nama_kelas : '-');
+            let koreksiAsal = null;
+            if (existing && Object.prototype.hasOwnProperty.call(existing, 'koreksi_asal')) {
+              koreksiAsal = existing.koreksi_asal;
+            } else if (existing) {
+              koreksiAsal = { ...existing };
+              delete koreksiAsal.id;
+              delete koreksiAsal.koreksi_asal;
+              delete koreksiAsal.koreksi_dibuat_at;
+            }
 
             return {
               id: recId,
@@ -9320,7 +9424,9 @@
                 status: newStatus,
                 metode: 'ADMIN_ENTRY',
                 device_info: getDeviceSummary(),
-                catatan_koreksi: reason
+                catatan_koreksi: reason,
+                koreksi_asal: koreksiAsal,
+                koreksi_dibuat_at: getJakartaNow().isoTimestamp
               }
             };
           });
