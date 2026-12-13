@@ -1623,6 +1623,29 @@
         return docId;
       },
 
+      async setDocuments(colName, documents = []) {
+        if (!Array.isArray(documents) || documents.length === 0) return [];
+
+        if (IS_PREVIEW) {
+          const arr = this._getStateArray(colName);
+          documents.forEach(({ id, data }) => {
+            const idx = arr.findIndex(item => item.id === id);
+            if (idx >= 0) arr[idx] = { id, ...data };
+            else arr.push({ id, ...data });
+          });
+          await this.syncPreview();
+          return documents.map(item => item.id);
+        }
+
+        const batch = writeBatch(fbDb);
+        documents.forEach(({ id, data }) => {
+          batch.set(doc(fbDb, colName, id), data, { merge: true });
+        });
+        await batch.commit();
+        await this.getAll();
+        return documents.map(item => item.id);
+      },
+
       async addDocument(colName, data) {
         if (IS_PREVIEW) {
           const newId = 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
@@ -9214,7 +9237,7 @@
         if (duties.length === 0) {
           selDuty.innerHTML = `<option value="">Tidak Ada Jadwal</option>`;
         } else {
-          selDuty.innerHTML = duties.map(d => {
+          const sessionOptions = duties.map(d => {
             const sub = state.subjects.find(s => s.id === d.subject_id);
             const cls = state.classes.find(c => c.id === d.class_id);
             const title = sub ? sub.nama_mapel : (d.nama_tugas || 'KBM');
@@ -9227,6 +9250,7 @@
             const isSel = selectedSchId ? d.id === selectedSchId : false;
             return `<option value="${d.id}" ${isSel ? 'selected' : ''}>${jamLabel} · ${title} · ${loc}</option>`;
           }).join('');
+          selDuty.innerHTML = `${sessionOptions}<option value="__ALL_SCHEDULES__">Semua sesi mengajar hari ini</option>`;
         }
         initCustomSelects(selDuty.closest('.custom-select-wrapper')?.parentNode || selDuty.parentNode);
       }
@@ -9255,50 +9279,71 @@
           const wibDayIdx = new Date(dObj.getTime() + 7 * 3600 * 1000).getUTCDay();
           const hariName = HARI_LIST[wibDayIdx];
 
-          const targetSched = state.schedules.find(s => s.id === targetSchId) || getFirstScheduleForTeacherOnDay(tid, hariName);
-          const recId = targetSched ? `${tid}_${targetSched.id}_${dt}` : `${tid}_${dt}`;
-          const existing = state.attendanceRecords.find(r => r.id === recId || (r.teacher_id === tid && r.schedule_id === targetSched?.id && r.tanggal === dt));
-          const oldStatus = existing ? existing.status : 'Belum Tercatat';
-
-          const sub = targetSched ? state.subjects.find(s => s.id === targetSched.subject_id) : null;
-          const cls = targetSched ? state.classes.find(c => c.id === targetSched.class_id) : null;
-          const kat = targetSched?.kategori || 'KBM_REGULER';
-          const katInfo = getKategoriInfo(kat);
-          const taskName = targetSched?.nama_tugas || (sub ? sub.nama_mapel : katInfo.label);
-          const taskLoc = targetSched?.lokasi || (cls ? cls.nama_kelas : '-');
-
-          const payload = {
-            teacher_id: tid,
-            schedule_id: targetSched?.id || '',
-            kategori: kat,
-            nama_tugas: taskName,
-            lokasi: taskLoc,
-            tanggal: dt,
-            hari: hariName,
-            jadwal_jam_mulai: existing?.jadwal_jam_mulai || targetSched?.jam_mulai || '-',
-            jadwal_jam_selesai: existing?.jadwal_jam_selesai || targetSched?.jam_selesai || '-',
-            subject_id: existing?.subject_id || targetSched?.subject_id || '',
-            class_id: existing?.class_id || targetSched?.class_id || '',
-            waktu_absensi: existing?.waktu_absensi || getJakartaNow().timeFull,
-            status: newStatus,
-            metode: 'ADMIN_ENTRY',
-            device_info: getDeviceSummary(),
-            catatan_koreksi: reason
-          };
-
-          await dbAdapter.setDocument('attendance_records', recId, payload);
-
           const tch = state.teachers.find(t => t.id === tid);
+          const isAllSchedules = targetSchId === '__ALL_SCHEDULES__';
+          const allDuties = getTodaySchedulesForTeacher(tid, hariName);
+          const targetSched = state.schedules.find(s => s.id === targetSchId) || getFirstScheduleForTeacherOnDay(tid, hariName);
+          const schedulesToCorrect = isAllSchedules ? allDuties : [targetSched];
+
+          if (isAllSchedules && schedulesToCorrect.length === 0) {
+            showToast('Guru tersebut tidak memiliki sesi mengajar pada tanggal yang dipilih.', 'warning');
+            return;
+          }
+
+          const recordsToSave = schedulesToCorrect.map(sched => {
+            const recId = sched ? `${tid}_${sched.id}_${dt}` : `${tid}_${dt}`;
+            const existing = state.attendanceRecords.find(r => r.id === recId || (r.teacher_id === tid && r.schedule_id === sched?.id && r.tanggal === dt));
+            const sub = sched ? state.subjects.find(s => s.id === sched.subject_id) : null;
+            const cls = sched ? state.classes.find(c => c.id === sched.class_id) : null;
+            const kat = sched?.kategori || 'KBM_REGULER';
+            const katInfo = getKategoriInfo(kat);
+            const taskName = sched?.nama_tugas || (sub ? sub.nama_mapel : katInfo.label);
+            const taskLoc = sched?.lokasi || (cls ? cls.nama_kelas : '-');
+
+            return {
+              id: recId,
+              oldStatus: existing ? existing.status : 'Belum Tercatat',
+              taskName,
+              data: {
+                teacher_id: tid,
+                schedule_id: sched?.id || '',
+                kategori: kat,
+                nama_tugas: taskName,
+                lokasi: taskLoc,
+                tanggal: dt,
+                hari: hariName,
+                jadwal_jam_mulai: existing?.jadwal_jam_mulai || sched?.jam_mulai || '-',
+                jadwal_jam_selesai: existing?.jadwal_jam_selesai || sched?.jam_selesai || '-',
+                subject_id: existing?.subject_id || sched?.subject_id || '',
+                class_id: existing?.class_id || sched?.class_id || '',
+                waktu_absensi: existing?.waktu_absensi || getJakartaNow().timeFull,
+                status: newStatus,
+                metode: 'ADMIN_ENTRY',
+                device_info: getDeviceSummary(),
+                catatan_koreksi: reason
+              }
+            };
+          });
+
+          await dbAdapter.setDocuments('attendance_records', recordsToSave);
+
           await recordAuditLog({
             aksi: 'ATTENDANCE_CORRECTION',
             entitas: 'attendance_records',
-            target_id: recId,
-            detail_perubahan: `Koreksi status [${katInfo.label} - ${taskName}] ${tch?.nama_lengkap || tid} pada ${dt}: [${oldStatus}] -> [${newStatus}]`,
+            target_id: isAllSchedules ? `${tid}_${dt}_ALL` : recordsToSave[0].id,
+            detail_perubahan: isAllSchedules
+              ? `Koreksi massal ${tch?.nama_lengkap || tid} pada ${dt}: status [${newStatus}] diterapkan ke ${recordsToSave.length} sesi (${recordsToSave.map(item => item.taskName).join(', ')})`
+              : `Koreksi status [${recordsToSave[0].taskName}] ${tch?.nama_lengkap || tid} pada ${dt}: [${recordsToSave[0].oldStatus}] -> [${newStatus}]`,
             alasan: reason
           });
 
           closeModal();
-          showToast('Koreksi absensi berhasil disimpan & dicatat di Audit Log.', 'success');
+          showToast(
+            isAllSchedules
+              ? `Koreksi berhasil diterapkan ke ${recordsToSave.length} sesi dan dicatat di Audit Log.`
+              : 'Koreksi absensi berhasil disimpan & dicatat di Audit Log.',
+            'success'
+          );
           renderAdminTabContent();
         } finally {
           stopLoading();
