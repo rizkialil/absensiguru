@@ -5602,7 +5602,7 @@
               const tok = state.qrTokens.find(q => q.teacher_id === t.id && q.is_active) || state.qrTokens.find(q => q.teacher_id === t.id);
               return `
                 <div style="border: 1.5px solid #2563EB; border-radius: 16px; padding: 14px; text-align: center; page-break-inside: avoid;">
-                  <div style="font-size: 10px; font-weight: 800; color: #2563EB; text-transform: uppercase;">${escapeHtml(cfg.nama_instansi)}</div>
+                  <div style="font-size: 10px; font-weight: 800; color: #2563EB;">${escapeHtml(cfg.nama_instansi)}</div>
                   <div id="print-qr-${t.id}" style="width: 110px; height: 110px; margin: 10px auto;"></div>
                   <div style="font-size: 12px; font-weight: 800; color: #0F172A;">${escapeHtml(t.nama_lengkap)}</div>
                   <div style="font-size: 11px; font-weight: 700; color: #2563EB;">${escapeHtml(t.kode_guru)}</div>
