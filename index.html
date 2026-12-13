@@ -9590,7 +9590,7 @@
           <style>
             @page {
               size: A4 landscape;
-              margin: 0; /* Menghilangkan otomatis header & footer browser Chrome/Edge */
+              margin: 12mm 14mm;
             }
             @media print {
               html, body {
@@ -9605,7 +9605,7 @@
                 left: 0 !important;
                 top: 0 !important;
                 width: 100% !important;
-                padding: 12mm 14mm !important;
+                padding: 0 !important;
                 margin: 0 !important;
                 box-sizing: border-box !important;
               }
@@ -9654,6 +9654,13 @@
               color: #000000;
               margin-bottom: 16px;
             }
+            .tbl-formal thead {
+              display: table-header-group;
+            }
+            .tbl-formal tr {
+              page-break-inside: avoid;
+              break-inside: avoid;
+            }
             .tbl-formal th {
               border: 1px solid #000000;
               background-color: #f1f5f9;
@@ -9682,6 +9689,11 @@
               margin-top: 8px;
               margin-bottom: 18px;
             }
+            .detail-section.continuation-section {
+              page-break-before: always;
+              break-before: page;
+              margin-top: 0;
+            }
             .detail-title {
               font-size: 11px;
               font-weight: bold;
@@ -9708,6 +9720,7 @@
             }
             .tbl-detail tr {
               page-break-inside: avoid;
+              break-inside: avoid;
               page-break-after: auto;
             }
             .tbl-detail td {
@@ -9776,43 +9789,43 @@
               </tbody>
             </table>
 
-            <!-- RINCIAN STATUS KHUSUS PER SESI -->
-            <div class="detail-section">
-              <div class="detail-title">Rincian Status Khusus per Sesi</div>
-              <table class="tbl-detail">
-                <thead>
-                  <tr>
-                    <th style="width: 30px;">No</th>
-                    <th style="width: 155px;">Nama Guru</th>
-                    <th style="width: 110px;">Hari/Tanggal</th>
-                    <th style="width: 65px;">Sesi</th>
-                    <th style="width: 220px;">Mata Pelajaran</th>
-                    <th style="width: 105px;">Kelas</th>
-                    <th style="width: 90px;">Status</th>
-                    <th style="width: 220px;">Keterangan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${printDetailRows.length === 0
-                    ? `<tr><td colspan="8" style="text-align: center; color: #475569;">Tidak ada status khusus pada periode ini.</td></tr>`
-                    : printDetailRows.map((r, idx) => `
-                      <tr>
-                        <td class="center">${idx + 1}</td>
-                        <td>${escapeHtml(r.namaGuru)}</td>
-                        <td style="text-align: left; white-space: nowrap;">${escapeHtml(r.tanggal)}</td>
-                        <td class="center">${escapeHtml(r.sesi)}</td>
-                        <td>${escapeHtml(r.mapel)}</td>
-                        <td class="center">${escapeHtml(r.kelas)}</td>
-                        <td class="center" style="font-weight: bold;">${escapeHtml(r.status)}</td>
-                        <td>${escapeHtml(r.keterangan)}</td>
-                      </tr>
-                    `).join('')}
-                </tbody>
-              </table>
-            </div>
+            ${printDetailRows.length > 0 ? `
+              <!-- RINCIAN STATUS KHUSUS PER SESI -->
+              <div class="detail-section continuation-section">
+                <div class="detail-title">Rincian Status Khusus per Sesi</div>
+                <table class="tbl-detail">
+                  <thead>
+                    <tr>
+                      <th style="width: 30px;">No</th>
+                      <th style="width: 155px;">Nama Guru</th>
+                      <th style="width: 110px;">Hari/Tanggal</th>
+                      <th style="width: 65px;">Sesi</th>
+                      <th style="width: 220px;">Mata Pelajaran</th>
+                      <th style="width: 105px;">Kelas</th>
+                      <th style="width: 90px;">Status</th>
+                      <th style="width: 220px;">Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${printDetailRows.map((r, idx) => `
+                        <tr>
+                          <td class="center">${idx + 1}</td>
+                          <td>${escapeHtml(r.namaGuru)}</td>
+                          <td style="text-align: left; white-space: nowrap;">${escapeHtml(r.tanggal)}</td>
+                          <td class="center">${escapeHtml(r.sesi)}</td>
+                          <td>${escapeHtml(r.mapel)}</td>
+                          <td class="center">${escapeHtml(r.kelas)}</td>
+                          <td class="center" style="font-weight: bold;">${escapeHtml(r.status)}</td>
+                          <td>${escapeHtml(r.keterangan)}</td>
+                        </tr>
+                      `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : ''}
 
             <!-- PENGESAHAN TANDA TANGAN KEDINASAN (KEPALA SEKOLAH) -->
-            <div style="display: flex; justify-content: flex-end; margin-top: 25px; font-size: 11.5px; page-break-inside: avoid; line-height: 1.2;">
+            <div class="signature-block" style="display: flex; justify-content: flex-end; margin-top: 25px; font-size: 11.5px; page-break-inside: avoid; break-inside: avoid; line-height: 1.2;">
               <div style="text-align: center; width: 250px;">
                 <p style="margin: 0;">${getJakartaNow().hari}, ${getJakartaNow().formattedDate}</p>
                 <p style="margin: 2px 0 0; font-weight: bold;">${escapeHtml(jabatanKepala)}</p>
