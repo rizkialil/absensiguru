@@ -9345,7 +9345,7 @@
             const isSel = selectedSchId ? d.id === selectedSchId : false;
             return `<option value="${d.id}" ${isSel ? 'selected' : ''}>${jamLabel} · ${title} · ${loc}</option>`;
           }).join('');
-          selDuty.innerHTML = `${sessionOptions}<option value="__ALL_SCHEDULES__">Semua sesi mengajar hari ini</option>`;
+          selDuty.innerHTML = `${sessionOptions}<option value="__ALL_SCHEDULES__">Semua sesi</option>`;
         }
         initCustomSelects(selDuty.closest('.custom-select-wrapper')?.parentNode || selDuty.parentNode);
       }
