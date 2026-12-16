@@ -30,10 +30,11 @@ service cloud.firestore {
 
     function isCorrectionEntry() {
       return request.resource.data.keys().hasAll([
-          'teacher_id', 'schedule_id', 'tanggal', 'hari',
+          'teacher_id', 'schedule_id', 'tanggal', 'hari', 'kategori',
           'status', 'metode', 'catatan_koreksi', 'koreksi_dibuat_at'
         ])
         && request.resource.data.metode == 'ADMIN_ENTRY'
+        && request.resource.data.kategori is string
         && request.resource.data.status in ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Tidak Hadir']
         && request.resource.data.catatan_koreksi is string
         && request.resource.data.catatan_koreksi.size() > 0
@@ -55,12 +56,24 @@ service cloud.firestore {
 
     function referencesMatchingSchedule() {
       return request.resource.data.keys().hasAll([
-          'teacher_id', 'schedule_id', 'hari',
+          'teacher_id', 'schedule_id', 'hari', 'kategori',
           'jadwal_jam_mulai', 'jadwal_jam_selesai'
         ])
         && exists(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id))
         && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.teacher_id == request.resource.data.teacher_id
-        && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.kategori == 'KBM_REGULER'
+        // Jadwal lama yang belum memiliki field kategori diperlakukan sebagai
+        // KBM_REGULER. Jadwal baru harus memiliki kategori yang sama dengan
+        // data koreksi yang dikirim.
+        && (
+          (
+            get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.keys().hasAll(['kategori'])
+            && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.kategori == request.resource.data.kategori
+          )
+          || (
+            !get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.keys().hasAll(['kategori'])
+            && request.resource.data.kategori == 'KBM_REGULER'
+          )
+        )
         && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.hari == request.resource.data.hari
         && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.jam_mulai == request.resource.data.jadwal_jam_mulai
         && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.jam_selesai == request.resource.data.jadwal_jam_selesai;
