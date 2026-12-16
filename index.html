@@ -9363,6 +9363,17 @@
     }
 
     function openCorrectionModal({ teacherId = '', tanggal = getJakartaNow().dateStr, currentStatus = 'Belum Absen', scheduleId = '' } = {}) {
+      const correctionStatusOptions = [
+        { value: 'Hadir', label: 'Hadir' },
+        { value: 'Terlambat', label: 'Terlambat' },
+        { value: 'Izin', label: 'Izin' },
+        { value: 'Sakit', label: 'Sakit' },
+        // Label dibuat lebih baku untuk pengguna, tetapi nilai internal tetap
+        // Tidak Hadir agar Rules, dashboard, dan rekap tetap konsisten.
+        { value: 'Tidak Hadir', label: 'Tanpa Keterangan' }
+      ];
+      const normalizedCurrentStatus = currentStatus === 'Tanpa Keterangan' ? 'Tidak Hadir' : currentStatus;
+
       openModal(`
         <div class="p-6">
           <div class="flex items-center justify-between mb-4">
@@ -9388,7 +9399,7 @@
               <div>
                 <label class="block text-xs font-bold text-[#475569] mb-1">Status Kehadiran Baru *</label>
                 <select id="corr-status" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] text-xs font-bold">
-                  ${['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Tidak Hadir'].map(st => `<option value="${st}" ${st === currentStatus ? 'selected' : ''}>${st}</option>`).join('')}
+                  ${correctionStatusOptions.map(option => `<option value="${option.value}" ${option.value === normalizedCurrentStatus ? 'selected' : ''}>${option.label}</option>`).join('')}
                 </select>
               </div>
             </div>
@@ -9608,7 +9619,7 @@
             izin++;
           } else if (r.status === 'Sakit') {
             sakit++;
-          } else if (r.status === 'Tidak Hadir' || r.status === 'Alpa') {
+          } else if (r.status === 'Tidak Hadir' || r.status === 'Tanpa Keterangan' || r.status === 'Alpa') {
             tidakHadir++;
           }
         });
@@ -9823,7 +9834,7 @@
         const baris4 = cfg.kop_baris4 ? cfg.kop_baris4.trim() : '';
         const hasLogo = Boolean(cfg.logo_url && cfg.logo_url.trim());
         const jabatanKepala = getJabatanPimpinan(cfg);
-        const statusRincian = new Set(['Terlambat', 'Izin', 'Sakit', 'Tidak Hadir', 'Alpa']);
+        const statusRincian = new Set(['Terlambat', 'Izin', 'Sakit', 'Tidak Hadir', 'Tanpa Keterangan', 'Alpa']);
         const printDetailRows = recap.rows.flatMap(row => (row.records || [])
           .filter(rec => statusRincian.has(rec.status))
           .map(rec => {
@@ -9843,7 +9854,9 @@
               sesi,
               mapel: sub ? sub.nama_mapel : (rec.nama_tugas || sched?.nama_tugas || 'KBM'),
               kelas: cls ? cls.nama_kelas : (rec.lokasi || sched?.lokasi || '-'),
-              status: rec.status === 'Alpa' ? 'Tanpa Keterangan' : rec.status,
+              status: ['Tidak Hadir', 'Tanpa Keterangan', 'Alpa'].includes(rec.status)
+                ? 'Tanpa Keterangan'
+                : rec.status,
               keterangan: rec.catatan_koreksi || '-'
             };
           }))
