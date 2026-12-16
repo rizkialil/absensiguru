@@ -4065,10 +4065,10 @@
         if (!IS_PREVIEW) {
           await dbAdapter.getAll({ includeAdminData: false, includeCorrectionData: false });
         }
-        showToast('Anda telah keluar', 'info');
+        showToast('Logout berhasil', 'info');
         navigateToApp('public', { publicMode: 'idle', replace: true });
       } catch (err) {
-        showToast(err.message || 'Gagal keluar dari sesi Admin.', 'error');
+        showToast(err.message || 'Gagal logout', 'error');
       } finally {
         adminExitInProgress = false;
       }
@@ -4080,8 +4080,8 @@
 
       confirmDialog({
         title: 'Konfirmasi Tindakan',
-        message: 'Apakah Anda yakin ingin keluar?',
-        confirmText: 'Ya, Keluar',
+        message: 'Apakah anda yakin ingin logout?',
+        confirmText: 'Ya',
         danger: true,
         icon: 'help-circle',
         onConfirm: performAdminLogout
