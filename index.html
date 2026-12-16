@@ -1019,7 +1019,7 @@
       'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
     ];
 
-    // Master 7 Kategori Peran/Tugas Guru dalam Sistem
+    // Aplikasi HadirGuru saat ini khusus untuk absensi KBM.
     const KATEGORI_TUGAS = {
       KBM_REGULER: {
         id: 'KBM_REGULER',
@@ -1028,59 +1028,19 @@
         icon: 'book-open',
         color: '#2563EB',
         badgeClass: 'bg-[#EFF6FF] text-[#2563EB]'
-      },
-      GURU_PIKET: {
-        id: 'GURU_PIKET',
-        label: 'Guru Piket',
-        shortLabel: 'Piket',
-        icon: 'shield-alert',
-        color: '#F59E0B',
-        badgeClass: 'bg-[#FDF5E6] text-[#B45309]'
-      },
-      TAHFIDZ: {
-        id: 'TAHFIDZ',
-        label: 'Guru Tahfidz',
-        shortLabel: 'Tahfidz',
-        icon: 'book-marked',
-        color: '#10B981',
-        badgeClass: 'bg-[#E7F7F0] text-[#047857]'
-      },
-      SOROGAN: {
-        id: 'SOROGAN',
-        label: 'Sorogan Kitab',
-        shortLabel: 'Sorogan',
-        icon: 'scroll-text',
-        color: '#0284C7',
-        badgeClass: 'bg-[#E0F2FE] text-[#0369A1]'
-      },
-      PEMBINA_OSIS: {
-        id: 'PEMBINA_OSIS',
-        label: 'Pembina OSIS',
-        shortLabel: 'OSIS',
-        icon: 'award',
-        color: '#8B5CF6',
-        badgeClass: 'bg-[#F3E8FF] text-[#6D28D9]'
-      },
-      PEMBINA_EKSKUL: {
-        id: 'PEMBINA_EKSKUL',
-        label: 'Pembina Ekskul',
-        shortLabel: 'Ekskul',
-        icon: 'trophy',
-        color: '#EC4899',
-        badgeClass: 'bg-[#FCE7F3] text-[#BE185D]'
-      },
-      KEGIATAN_JUMAT: {
-        id: 'KEGIATAN_JUMAT',
-        label: 'Kegiatan Jumat',
-        shortLabel: 'Jumat',
-        icon: 'sun-medium',
-        color: '#14B8A6',
-        badgeClass: 'bg-[#CCFBF1] text-[#0F766E]'
       }
     };
 
-    function getKategoriInfo(katId) {
-      return KATEGORI_TUGAS[katId] || KATEGORI_TUGAS.KBM_REGULER;
+    function getKategoriInfo() {
+      return KATEGORI_TUGAS.KBM_REGULER;
+    }
+
+    // Data lama yang mungkin memiliki kategori lain tetap dipertahankan di
+    // Firestore, tetapi seluruh alur aplikasi HadirGuru memperlakukannya
+    // sebagai absensi KBM. Tidak ada data lama yang dihapus oleh normalisasi
+    // ini.
+    function normalizeKbmEntity(item) {
+      return item ? { ...item, kategori: 'KBM_REGULER' } : item;
     }
 
     // Opsional simulasi jam server untuk pengujian skenario Hadir/Terlambat/Lewat Batas
@@ -1521,8 +1481,8 @@
           state.classes = store.classes || [];
           state.teachers = store.teachers || [];
           state.qrTokens = store.qrTokens || [];
-          state.schedules = store.schedules || [];
-          state.attendanceRecords = store.attendanceRecords || [];
+          state.schedules = (store.schedules || []).map(normalizeKbmEntity);
+          state.attendanceRecords = (store.attendanceRecords || []).map(normalizeKbmEntity);
           state.auditLogs = store.auditLogs || [];
           return;
         }
@@ -1550,7 +1510,7 @@
         state.subjects = subSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         state.classes = clsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         state.teachers = tSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        state.schedules = schSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        state.schedules = schSnap.docs.map(d => normalizeKbmEntity({ id: d.id, ...d.data() }));
 
         // Data sensitif/administratif hanya dimuat setelah Admin terverifikasi.
         state.qrTokens = [];
@@ -1564,7 +1524,7 @@
           ]);
 
           state.qrTokens = qrSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-          state.attendanceRecords = attSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+          state.attendanceRecords = attSnap.docs.map(d => normalizeKbmEntity({ id: d.id, ...d.data() }));
           state.attendanceRecords = (state.attendanceRecords || []).filter(
             r => !(r.tanggal === '2026-11-22' && (r.id.startsWith('tch_01_sch_01_') || r.id.startsWith('tch_02_sch_03_') || r.hari === 'Senin'))
           );
@@ -2034,7 +1994,7 @@
           aksi: 'AUTO_SETUP_DATABASE',
           entitas: 'system',
           target_id: 'global_config',
-          detail_perubahan: 'Inisialisasi database HadirGuru (Multi-Peran: KBM, Piket, Tahfidz, Sorogan, OSIS, Ekskul, Jumat)',
+          detail_perubahan: 'Inisialisasi database HadirGuru untuk absensi KBM',
           alasan: 'Setup pertama kali aplikasi',
           device_info: getDeviceSummary()
         }
