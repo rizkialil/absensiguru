@@ -9548,10 +9548,13 @@
                 lokasi: taskLoc,
                 tanggal: dt,
                 hari: hariName,
-                jadwal_jam_mulai: existing?.jadwal_jam_mulai || sched?.jam_mulai || '-',
-                jadwal_jam_selesai: existing?.jadwal_jam_selesai || sched?.jam_selesai || '-',
-                subject_id: existing?.subject_id || sched?.subject_id || '',
-                class_id: existing?.class_id || sched?.class_id || '',
+                // Saat koreksi, jadwal aktif menjadi sumber kebenaran. Data
+                // absensi lama hanya dipakai sebagai fallback untuk koreksi
+                // harian yang memang tidak memiliki sesi mengajar.
+                jadwal_jam_mulai: sched?.jam_mulai || existing?.jadwal_jam_mulai || '-',
+                jadwal_jam_selesai: sched?.jam_selesai || existing?.jadwal_jam_selesai || '-',
+                subject_id: sched?.subject_id || existing?.subject_id || '',
+                class_id: sched?.class_id || existing?.class_id || '',
                 waktu_absensi: existing?.waktu_absensi || getJakartaNow().timeFull,
                 status: newStatus,
                 metode: 'ADMIN_ENTRY',
@@ -9565,15 +9568,23 @@
 
           await dbAdapter.setDocuments('attendance_records', recordsToSave);
 
-          await recordAuditLog({
-            aksi: 'ATTENDANCE_CORRECTION',
-            entitas: 'attendance_records',
-            target_id: isAllSchedules ? `${tid}_${dt}_ALL` : recordsToSave[0].id,
-            detail_perubahan: isAllSchedules
-              ? `Koreksi massal ${tch?.nama_lengkap || tid} pada ${dt}: status [${newStatus}] diterapkan ke ${recordsToSave.length} sesi (${recordsToSave.map(item => item.taskName).join(', ')})`
-              : `Koreksi status [${recordsToSave[0].taskName}] ${tch?.nama_lengkap || tid} pada ${dt}: [${recordsToSave[0].oldStatus}] -> [${newStatus}]`,
-            alasan: reason
-          });
+          try {
+            await recordAuditLog({
+              aksi: 'ATTENDANCE_CORRECTION',
+              entitas: 'attendance_records',
+              target_id: isAllSchedules ? `${tid}_${dt}_ALL` : recordsToSave[0].id,
+              detail_perubahan: isAllSchedules
+                ? `Koreksi massal ${tch?.nama_lengkap || tid} pada ${dt}: status [${newStatus}] diterapkan ke ${recordsToSave.length} sesi (${recordsToSave.map(item => item.taskName).join(', ')})`
+                : `Koreksi status [${recordsToSave[0].taskName}] ${tch?.nama_lengkap || tid} pada ${dt}: [${recordsToSave[0].oldStatus}] -> [${newStatus}]`,
+              alasan: reason
+            });
+          } catch (auditError) {
+            console.error('Koreksi tersimpan tetapi Audit Log gagal dicatat:', auditError);
+            closeModal();
+            showToast('Koreksi berhasil disimpan, tetapi gagal dicatat ke Audit Log.', 'warning');
+            renderAdminTabContent();
+            return;
+          }
 
           closeModal();
           showToast(
@@ -9583,6 +9594,15 @@
             'success'
           );
           renderAdminTabContent();
+        } catch (error) {
+          console.error('Gagal menyimpan koreksi absensi:', error);
+          const isPermissionError = error?.code === 'permission-denied';
+          showToast(
+            isPermissionError
+              ? 'Koreksi ditolak. Pastikan akun Guru Piket aktif dan data jadwal sesuai.'
+              : (error?.message || 'Koreksi absensi gagal disimpan.'),
+            'error'
+          );
         } finally {
           stopLoading();
         }
