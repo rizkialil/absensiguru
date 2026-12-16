@@ -5064,12 +5064,19 @@
       const colorMap = {
         'Hadir': 'text-emerald-600',
         'Tidak Hadir': 'text-rose-600',
+        'Tanpa Keterangan': 'text-rose-600',
         'Izin': 'text-amber-500',
         'Sakit': 'text-amber-500',
         'Belum Absen': 'text-[#94A3B8]'
       };
       const colorClass = colorMap[status] || 'text-[#94A3B8]';
       return `<span class="text-xs font-semibold ${colorClass} whitespace-nowrap">${escapeHtml(status)}</span>`;
+    }
+
+    function getStatusDisplayLabel(status) {
+      return ['Tidak Hadir', 'Tanpa Keterangan', 'Alpa'].includes(status)
+        ? 'Tanpa Keterangan'
+        : status;
     }
 
     function renderInteractiveCalendar() {
@@ -9169,7 +9176,7 @@
                     <span class="font-semibold text-[#0F172A]">${escapeHtml(mapelNama)}</span>
                   </td>
                   <td class="py-3 px-3 sm:px-4">
-                    ${renderStatusBadge(rec.status, rec.menit_terlambat || 0, Boolean(rec.is_dispensasi))}
+                    ${renderStatusBadge(getStatusDisplayLabel(rec.status), rec.menit_terlambat || 0, Boolean(rec.is_dispensasi))}
                   </td>
                   <td class="py-3 px-3 sm:px-4 text-[#475569]">
                     ${escapeHtml(rec.catatan_koreksi || '-')}
