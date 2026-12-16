@@ -3853,7 +3853,6 @@
               includeAdminData: isAdminRole(),
               includeCorrectionData: isAdminRole() || isPiketRole()
             });
-            if (isAdminRole()) await dbAdapter.syncPublicTeacherIndex();
             await recordAuditLog({
               actor: state.userProfile?.displayName || cred.user.email,
               aksi: isPiketRole() ? 'PIKET_LOGIN' : 'ADMIN_LOGIN',
@@ -11187,7 +11186,6 @@
                   includeAdminData: isAdminRole(),
                   includeCorrectionData: isAdminRole() || isPiketRole()
                 });
-                if (isAdminRole()) await dbAdapter.syncPublicTeacherIndex();
                 state.authReady = true;
 
                 const parsedLocation = parseAppLocation();
