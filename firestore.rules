@@ -1,0 +1,205 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Role ditetapkan oleh backend/Admin SDK melalui custom claims.
+    // Jangan menjadikan semua akun Firebase sebagai Admin.
+    function staffProfilePath() {
+      return /databases/$(database)/documents/staff_accounts/$(request.auth.uid);
+    }
+
+    function hasRole(role) {
+      return request.auth != null
+        && request.auth.token.role == role
+        && exists(staffProfilePath())
+        && get(staffProfilePath()).data.role == role
+        && get(staffProfilePath()).data.status == 'aktif';
+    }
+
+    function isAdmin() {
+      return hasRole('admin');
+    }
+
+    function isPiket() {
+      return hasRole('piket');
+    }
+
+    function isAdminOrPiket() {
+      return isAdmin() || isPiket();
+    }
+
+    function isCorrectionEntry() {
+      return request.resource.data.keys().hasAll([
+          'teacher_id', 'schedule_id', 'tanggal', 'hari',
+          'status', 'metode', 'catatan_koreksi', 'koreksi_dibuat_at'
+        ])
+        && request.resource.data.metode == 'ADMIN_ENTRY'
+        && request.resource.data.status in ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Tidak Hadir']
+        && request.resource.data.catatan_koreksi is string
+        && request.resource.data.catatan_koreksi.size() > 0
+        && referencesActivePublicTeacher()
+        && (
+          request.resource.data.schedule_id == ''
+          || referencesMatchingSchedule()
+        );
+    }
+
+    // Validasi referensi yang dikirim terminal publik. Ini bukan pengganti
+    // backend tepercaya, tetapi mencegah data absensi menunjuk guru nonaktif
+    // atau jadwal yang tidak cocok.
+    function referencesActivePublicTeacher() {
+      return request.resource.data.keys().hasAll(['teacher_id'])
+        && exists(/databases/$(database)/documents/public_teachers/$(request.resource.data.teacher_id))
+        && get(/databases/$(database)/documents/public_teachers/$(request.resource.data.teacher_id)).data.status == 'aktif';
+    }
+
+    function referencesMatchingSchedule() {
+      return request.resource.data.keys().hasAll([
+          'teacher_id', 'schedule_id', 'hari',
+          'jadwal_jam_mulai', 'jadwal_jam_selesai'
+        ])
+        && exists(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id))
+        && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.teacher_id == request.resource.data.teacher_id
+        && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.kategori == 'KBM_REGULER'
+        && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.hari == request.resource.data.hari
+        && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.jam_mulai == request.resource.data.jadwal_jam_mulai
+        && get(/databases/$(database)/documents/teaching_schedules/$(request.resource.data.schedule_id)).data.jam_selesai == request.resource.data.jadwal_jam_selesai;
+    }
+
+    // Jika geofence diaktifkan oleh Admin, terminal wajib mengirim hasil
+    // pemeriksaan GPS yang masih berada dalam radius dan akurasi yang wajar.
+    // Perhitungan jarak tetap dilakukan di browser, sehingga ini adalah
+    // lapisan validasi tambahan, bukan jaminan anti-spoof GPS.
+    function hasValidGeofenceMetadata() {
+      let settingsRef = /databases/$(database)/documents/attendance_settings/global_config;
+      return !exists(settingsRef)
+        || !get(settingsRef).data.keys().hasAll(['geofence_enabled', 'geofence_radius_meters'])
+        || get(settingsRef).data.geofence_enabled != true
+        || (
+          request.resource.data.keys().hasAll([
+            'geofence_checked',
+            'geofence_distance_meters',
+            'geofence_accuracy_meters'
+          ])
+          && request.resource.data.geofence_checked == true
+          && request.resource.data.geofence_distance_meters is number
+          && request.resource.data.geofence_distance_meters >= 0
+          && request.resource.data.geofence_distance_meters <= get(settingsRef).data.geofence_radius_meters
+          && request.resource.data.geofence_accuracy_meters is number
+          && request.resource.data.geofence_accuracy_meters >= 0
+          && request.resource.data.geofence_accuracy_meters <= 150
+        );
+    }
+
+    // 1. Koleksi Pengaturan Aplikasi (Dibaca publik untuk aturan waktu & nama instansi, diubah hanya oleh Admin)
+    match /attendance_settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 2. Data Master (Teachers, Subjects, Classes, School Years, Teaching Schedules)
+    // Data lengkap guru hanya boleh dibaca Admin karena berisi NIP, NUPTK, nomor HP, dan alamat.
+    match /teachers/{teacherId} {
+      allow read: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Indeks guru publik hanya berisi ID, kode, nama, dan status aktif.
+    // Dokumen ini dipakai oleh terminal absensi untuk pencarian manual dan validasi QR.
+    match /public_teachers/{teacherId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /subjects/{subjectId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /classes/{classId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /school_years/{yearId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /teaching_schedules/{scheduleId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 3. Token QR Code (Validasi token aktif oleh terminal publik, pengelolaan hanya oleh Admin)
+    match /qr_tokens/{tokenId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // 4. Catatan Absensi Harian (Format ID: {teacher_id}_{schedule_id}_{YYYY-MM-DD})
+    // Mendukung KBM Reguler, Guru Piket, Tahfidz, Sorogan, Pembina OSIS, Ekskul, dan Kegiatan Jumat
+    // - Terminal publik hanya boleh CREATE dokumen baru jika belum ada
+    // - Detail absensi tidak dapat dibaca terminal publik; riwayat hanya untuk Admin
+    // - Admin memiliki akses penuh untuk membaca riwayat, laporan, dan melakukan koreksi
+    match /attendance_records/{recordId} {
+      allow get: if isAdminOrPiket();
+      allow list: if isAdminOrPiket();
+      // Mode Firebase Spark: terminal publik boleh membuat dokumen baru satu kali.
+      // Admin tetap dapat membuat data melalui jalur terautentikasi untuk setup
+      // awal dan koreksi, sedangkan terminal publik hanya boleh membuat absensi
+      // KBM_REGULER dengan guru, jadwal, dan metadata GPS yang valid.
+      allow create: if !exists(/databases/$(database)/documents/attendance_records/$(recordId))
+                    && (
+                      isAdmin()
+                      || (
+                        isPiket()
+                        && isCorrectionEntry()
+                      )
+                      || (
+                        request.resource.data.keys().hasAll([
+                          'teacher_id', 'schedule_id', 'tanggal', 'hari',
+                          'jadwal_jam_mulai', 'jadwal_jam_selesai',
+                          'waktu_absensi', 'status', 'metode', 'kategori'
+                        ])
+                        && recordId == request.resource.data.teacher_id + '_'
+                          + request.resource.data.schedule_id + '_'
+                          + request.resource.data.tanggal
+                        && request.resource.data.status in ['Hadir', 'Terlambat', 'Tidak Hadir']
+                        && request.resource.data.metode in ['QR_CODE', 'MANUAL']
+                        && request.resource.data.kategori == 'KBM_REGULER'
+                        && referencesActivePublicTeacher()
+                        && referencesMatchingSchedule()
+                        && hasValidGeofenceMetadata()
+                      )
+                    );
+      // Guru Piket hanya boleh memperbarui rekaman melalui koreksi/izin.
+      // Penghapusan dan pemulihan data tetap menjadi kewenangan Admin.
+      allow update: if isAdmin() || (isPiket() && isCorrectionEntry());
+      allow delete: if isAdmin();
+    }
+
+    // 5. Audit Log (baca hanya oleh Admin; Admin dan Guru Piket dapat membuat
+    // log miliknya sendiri; penghapusan hanya melalui Admin)
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdminOrPiket()
+                    && request.resource.data.actor_uid == request.auth.uid
+                    && request.resource.data.actor_role == request.auth.token.role;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Profil akun dikelola oleh Vercel API menggunakan Firebase Admin SDK.
+    // Client tidak boleh membaca atau mengubahnya secara langsung.
+    match /staff_accounts/{staffId} {
+      allow read, write: if false;
+    }
+
+    // Koleksi Users lama tetap ditutup.
+    match /users/{userId} {
+      allow read, write: if false;
+    }
+  }
+}

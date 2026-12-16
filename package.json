@@ -1,0 +1,9 @@
+{
+  "name": "hadirguru",
+  "private": true,
+  "version": "1.0.0",
+  "description": "HadirGuru - backend management untuk akun Guru Piket",
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  }
+}
