@@ -3168,7 +3168,7 @@
               </button>
               <button id="btn-go-admin" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-[#EFF6FF] text-[#0F172A] text-xs font-bold shadow-sm border border-[#E2E8F0] transition">
                 <i data-lucide="shield-check" class="w-4 h-4 text-[#2563EB]"></i>
-                <span>${state.adminUser ? (isPiketRole() ? 'Panel Guru Piket' : 'Panel Admin') : 'Login Pengelola'}</span>
+                <span>${state.adminUser ? (isPiketRole() ? 'Panel Guru Piket' : 'Panel Admin') : 'Login'}</span>
               </button>
             </div>
           </header>
@@ -3732,7 +3732,7 @@
                   : `<div class="w-11 h-11 rounded-2xl clay-icon-lavender flex items-center justify-center text-white font-extrabold text-lg">HG</div>`
                 }
                 <div>
-                  <h1 class="text-lg font-extrabold text-[#0F172A]">Login Pengelola</h1>
+                  <h1 class="text-lg font-extrabold text-[#0F172A]">Login</h1>
                   <p class="text-xs text-[#94A3B8] truncate max-w-xs" title="${escapeHtml(cfg.nama_instansi)}">${escapeHtml(cfg.nama_instansi)}</p>
                 </div>
               </div>
@@ -3757,7 +3757,7 @@
               </div>
 
               <button type="submit" id="btn-submit-login" class="w-full py-3.5 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-75 disabled:cursor-not-allowed text-white text-sm font-bold transition shadow-md inline-flex items-center justify-center gap-2">
-                Masuk
+                LOGIN
               </button>
             </form>
 
@@ -3808,7 +3808,7 @@
         const email = identifier.includes('@') ? identifier.toLowerCase() : toStaffLoginEmail(identifier);
         const password = document.getElementById('login-password').value;
         const btn = document.getElementById('btn-submit-login');
-        const defaultButtonContent = 'Masuk';
+        const defaultButtonContent = 'LOGIN';
         btn.disabled = true;
         btn.setAttribute('aria-busy', 'true');
         btn.innerHTML = '<span class="login-spinner" aria-hidden="true"></span><span>Memverifikasi Akun...</span>';
