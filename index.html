@@ -4065,7 +4065,7 @@
         if (!IS_PREVIEW) {
           await dbAdapter.getAll({ includeAdminData: false, includeCorrectionData: false });
         }
-        showToast('Anda telah keluar dari sesi pengelola.', 'info');
+        showToast('Anda telah keluar', 'info');
         navigateToApp('public', { publicMode: 'idle', replace: true });
       } catch (err) {
         showToast(err.message || 'Gagal keluar dari sesi Admin.', 'error');
@@ -4080,7 +4080,7 @@
 
       confirmDialog({
         title: 'Konfirmasi Tindakan',
-        message: 'Apakah Anda yakin ingin keluar dari sesi pengelola?',
+        message: 'Apakah Anda yakin ingin keluar?',
         confirmText: 'Ya, Keluar',
         danger: true,
         icon: 'help-circle',
