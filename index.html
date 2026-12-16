@@ -963,6 +963,19 @@
       appId: "1:806523529275:web:b870489f1dff5e9524d41e"
     };
 
+    // Akun Guru Piket memakai username pada UI. Firebase menggunakan email
+    // internal ini hanya sebagai identifier teknis; email tersebut tidak
+    // ditampilkan atau dipakai untuk komunikasi.
+    const STAFF_ACCOUNT_EMAIL_DOMAIN = `${firebaseConfig.projectId}.firebaseapp.com`;
+
+    function normalizeStaffUsername(value) {
+      return String(value || '').trim().toLowerCase();
+    }
+
+    function toStaffLoginEmail(username) {
+      return `${normalizeStaffUsername(username)}@${STAFF_ACCOUNT_EMAIL_DOMAIN}`;
+    }
+
     function validateProductionFirebaseConfig() {
       const placeholders = new Set([
         'API_KEY_ANDA',
@@ -1260,6 +1273,9 @@
       pendingAdminTab: null,
       sidebarCollapsed: false,
       adminUser: null,
+      userRole: null, // 'admin' | 'piket'
+      userProfile: null,
+      piketAccounts: [],
       authReady: IS_PREVIEW,
       loading: true,
       // Data Koleksi
@@ -1427,7 +1443,10 @@
 
     // Adapter CRUD Terpadu (Mendukung IS_PREVIEW & Cloud Firestore)
     const dbAdapter = {
-      async getAll({ includeAdminData = Boolean(state.adminUser) } = {}) {
+      async getAll({
+        includeAdminData = state.userRole === 'admin',
+        includeCorrectionData = state.userRole === 'admin' || state.userRole === 'piket'
+      } = {}) {
         if (IS_PREVIEW) {
           let store = loadPreviewStore();
           if (!store) {
@@ -1512,8 +1531,8 @@
         const settingsSnap = await getDoc(doc(fbDb, 'attendance_settings', 'global_config'));
 
         // Data dasar yang memang dibutuhkan halaman publik.
-        // Halaman publik membaca indeks guru yang sudah disanitasi, sedangkan
-        // panel Admin membaca koleksi teachers lengkap setelah claim terverifikasi.
+        // Halaman publik dan Guru Piket membaca indeks guru yang sudah
+        // disanitasi, sedangkan Admin membaca koleksi teachers lengkap.
         const teacherSnapPromise = includeAdminData
           ? getDocs(collection(fbDb, 'teachers'))
           : getDocs(collection(fbDb, 'public_teachers'));
@@ -1537,11 +1556,11 @@
         state.qrTokens = [];
         state.attendanceRecords = [];
         state.auditLogs = [];
-        if (includeAdminData) {
+        if (includeAdminData || includeCorrectionData) {
           const [qrSnap, attSnap, logSnap] = await Promise.all([
-            getDocs(collection(fbDb, 'qr_tokens')),
-            getDocs(collection(fbDb, 'attendance_records')),
-            getDocs(query(collection(fbDb, 'audit_logs'), orderBy('timestamp', 'desc'), limit(200)))
+            includeAdminData ? getDocs(collection(fbDb, 'qr_tokens')) : Promise.resolve({ docs: [] }),
+            includeAdminData || includeCorrectionData ? getDocs(collection(fbDb, 'attendance_records')) : Promise.resolve({ docs: [] }),
+            includeAdminData ? getDocs(query(collection(fbDb, 'audit_logs'), orderBy('timestamp', 'desc'), limit(200))) : Promise.resolve({ docs: [] })
           ]);
 
           state.qrTokens = qrSnap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -1589,7 +1608,7 @@
       },
 
       async syncPublicTeacherIndex() {
-        if (IS_PREVIEW || !state.adminUser) return;
+        if (IS_PREVIEW || state.userRole !== 'admin') return;
         for (const teacher of state.teachers || []) {
           await setDoc(
             doc(fbDb, 'public_teachers', teacher.id),
@@ -2079,7 +2098,10 @@
       const logEntry = {
         timestamp: jakarta.isoTimestamp,
         waktu_wib: `${jakarta.dateStr} ${jakarta.timeFull}`,
-        actor: actor || (state.adminUser ? state.adminUser.email : 'PUBLIC_TERMINAL'),
+        actor: actor || state.userProfile?.displayName || (state.adminUser ? state.adminUser.email : 'PUBLIC_TERMINAL'),
+        actor_uid: state.adminUser?.uid || 'PUBLIC_TERMINAL',
+        actor_role: state.userRole || 'public',
+        actor_username: state.userProfile?.username || '-',
         aksi,
         entitas,
         target_id: String(target_id || '-'),
@@ -3146,7 +3168,7 @@
               </button>
               <button id="btn-go-admin" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white hover:bg-[#EFF6FF] text-[#0F172A] text-xs font-bold shadow-sm border border-[#E2E8F0] transition">
                 <i data-lucide="shield-check" class="w-4 h-4 text-[#2563EB]"></i>
-                <span>${state.adminUser ? 'Panel Admin' : 'Login Admin'}</span>
+                <span>${state.adminUser ? (isPiketRole() ? 'Panel Guru Piket' : 'Panel Admin') : 'Login Pengelola'}</span>
               </button>
             </div>
           </header>
@@ -3629,7 +3651,7 @@
         'auth/wrong-password': 'Email atau password salah.',
         'auth/user-not-found': 'Email atau password salah.',
         'auth/invalid-email': 'Format email tidak valid.',
-        'auth/user-disabled': 'Akun Admin ini dinonaktifkan.',
+        'auth/user-disabled': 'Akun ini sedang dinonaktifkan. Hubungi Admin.',
         'auth/too-many-requests': 'Terlalu banyak percobaan login. Coba lagi beberapa saat.',
         'auth/network-request-failed': 'Koneksi internet bermasalah. Periksa koneksi lalu coba lagi.',
         'auth/operation-not-allowed': 'Login email dan password belum diaktifkan di Firebase.',
@@ -3638,7 +3660,62 @@
 
       if (messages[code]) return messages[code];
       if (!code && error?.message) return error.message;
-      return 'Login Admin gagal. Periksa data login dan koneksi internet.';
+      return 'Login gagal. Periksa username/email, password, dan koneksi internet.';
+    }
+
+    function isAdminRole() {
+      return state.userRole === 'admin';
+    }
+
+    function isPiketRole() {
+      return state.userRole === 'piket';
+    }
+
+    async function hydrateAuthenticatedRole(user) {
+      if (IS_PREVIEW) return state.userRole || 'admin';
+      if (!user) throw new Error('Sesi autentikasi tidak ditemukan.');
+
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/piket-accounts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ action: 'ensure-role' })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Role akun tidak dapat diverifikasi.');
+
+      // Role baru dari backend harus masuk ke ID token sebelum Firestore dibaca.
+      const refreshedTokenResult = await user.getIdTokenResult(true);
+      const role = refreshedTokenResult.claims.role || result.role;
+      if (!['admin', 'piket'].includes(role)) {
+        throw new Error('Akun belum memiliki role yang diizinkan. Hubungi Admin.');
+      }
+      state.userRole = role;
+      state.userProfile = result.profile || null;
+      return role;
+    }
+
+    async function callPiketAccountsApi(action, payload = {}) {
+      if (IS_PREVIEW) {
+        throw new Error('Manajemen akun Guru Piket hanya tersedia pada mode produksi.');
+      }
+      const user = fbAuth?.currentUser;
+      if (!user) throw new Error('Sesi Admin tidak ditemukan. Silakan login kembali.');
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/piket-accounts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ action, ...payload })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Permintaan akun Guru Piket gagal diproses.');
+      return result;
     }
 
     function renderLoginScreen() {
@@ -3655,7 +3732,7 @@
                   : `<div class="w-11 h-11 rounded-2xl clay-icon-lavender flex items-center justify-center text-white font-extrabold text-lg">HG</div>`
                 }
                 <div>
-                  <h1 class="text-lg font-extrabold text-[#0F172A]">Login Admin</h1>
+                  <h1 class="text-lg font-extrabold text-[#0F172A]">Login Pengelola</h1>
                   <p class="text-xs text-[#94A3B8] truncate max-w-xs" title="${escapeHtml(cfg.nama_instansi)}">${escapeHtml(cfg.nama_instansi)}</p>
                 </div>
               </div>
@@ -3666,8 +3743,8 @@
 
             <form id="admin-login-form" class="space-y-4">
               <div>
-                <label class="block text-xs font-bold text-[#475569] mb-1.5">Email Admin</label>
-                <input id="login-email" type="email" required placeholder="admin@sekolah.sch.id" class="w-full px-4 py-3 rounded-2xl bg-[#F8FAFC] border border-transparent focus:border-[#2563EB] focus:bg-white text-sm font-medium focus:outline-none transition" />
+                <label class="block text-xs font-bold text-[#475569] mb-1.5">Email Admin / Username Guru Piket</label>
+                <input id="login-email" type="text" required placeholder="admin@sekolah.sch.id atau username piket" class="w-full px-4 py-3 rounded-2xl bg-[#F8FAFC] border border-transparent focus:border-[#2563EB] focus:bg-white text-sm font-medium focus:outline-none transition" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-[#475569] mb-1.5">Kata Sandi</label>
@@ -3680,7 +3757,7 @@
               </div>
 
               <button type="submit" id="btn-submit-login" class="w-full py-3.5 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-75 disabled:cursor-not-allowed text-white text-sm font-bold transition shadow-md inline-flex items-center justify-center gap-2">
-                Masuk ke Panel Admin
+                Masuk
               </button>
             </form>
 
@@ -3727,10 +3804,11 @@
 
       document.getElementById('admin-login-form').onsubmit = async (e) => {
         e.preventDefault();
-        const email = document.getElementById('login-email').value.trim();
+        const identifier = document.getElementById('login-email').value.trim();
+        const email = identifier.includes('@') ? identifier.toLowerCase() : toStaffLoginEmail(identifier);
         const password = document.getElementById('login-password').value;
         const btn = document.getElementById('btn-submit-login');
-        const defaultButtonContent = 'Masuk ke Panel Admin';
+        const defaultButtonContent = 'Masuk';
         btn.disabled = true;
         btn.setAttribute('aria-busy', 'true');
         btn.innerHTML = '<span class="login-spinner" aria-hidden="true"></span><span>Memverifikasi Akun...</span>';
@@ -3740,6 +3818,8 @@
           if (IS_PREVIEW) {
             if (email === 'admin@rzabsensi.sch.id' && password === 'admin123') {
               state.adminUser = { uid: 'preview_admin_01', email };
+              state.userRole = 'admin';
+              state.userProfile = { uid: 'preview_admin_01', username: 'admin', displayName: 'Administrator', role: 'admin', status: 'aktif' };
               await recordAuditLog({
                 actor: email,
                 aksi: 'ADMIN_LOGIN',
@@ -3749,25 +3829,48 @@
               });
               showToast('Selamat datang kembali, Administrator!', 'success');
               navigateToApp('admin', { adminTab: state.pendingAdminTab || 'dashboard', replace: true });
+            } else if ((identifier === 'piket' || email === toStaffLoginEmail('piket')) && password === 'piket123') {
+              state.adminUser = { uid: 'preview_piket_01', email: toStaffLoginEmail('piket') };
+              state.userRole = 'piket';
+              state.userProfile = { uid: 'preview_piket_01', username: 'piket', displayName: 'Guru Piket Preview', role: 'piket', status: 'aktif' };
+              await recordAuditLog({
+                actor: state.userProfile.displayName,
+                aksi: 'PIKET_LOGIN',
+                entitas: 'auth',
+                target_id: state.userProfile.uid,
+                detail_perubahan: 'Guru Piket masuk ke area koreksi dan izin'
+              });
+              showToast('Selamat datang, Guru Piket!', 'success');
+              navigateToApp('admin', { adminTab: state.pendingAdminTab || 'dashboard', replace: true });
             } else {
               throw new Error('Email atau kata sandi Admin tidak sesuai.');
             }
           } else {
             const cred = await signInWithEmailAndPassword(fbAuth, email, password);
             state.adminUser = { uid: cred.user.uid, email: cred.user.email };
-            await dbAdapter.getAll({ includeAdminData: true });
-            await dbAdapter.syncPublicTeacherIndex();
+            await hydrateAuthenticatedRole(cred.user);
+            await dbAdapter.getAll({
+              includeAdminData: isAdminRole(),
+              includeCorrectionData: isAdminRole() || isPiketRole()
+            });
+            if (isAdminRole()) await dbAdapter.syncPublicTeacherIndex();
             await recordAuditLog({
-              actor: cred.user.email,
-              aksi: 'ADMIN_LOGIN',
+              actor: state.userProfile?.displayName || cred.user.email,
+              aksi: isPiketRole() ? 'PIKET_LOGIN' : 'ADMIN_LOGIN',
               entitas: 'auth',
               target_id: cred.user.uid,
-              detail_perubahan: 'Admin berhasil login via Firebase Auth'
+              detail_perubahan: isPiketRole()
+                ? 'Guru Piket masuk ke area koreksi dan izin via Firebase Auth'
+                : 'Admin berhasil login via Firebase Auth'
             });
-            showToast('Login berhasil!', 'success');
+            showToast(isPiketRole() ? 'Selamat datang, Guru Piket!' : 'Login berhasil!', 'success');
             navigateToApp('admin', { adminTab: state.pendingAdminTab || 'dashboard', replace: true });
           }
         } catch (err) {
+          state.adminUser = null;
+          state.userRole = null;
+          state.userProfile = null;
+          if (!IS_PREVIEW && fbAuth?.currentUser) await signOut(fbAuth).catch(() => {});
           showToast(getFriendlyAdminLoginError(err), 'error');
           btn.disabled = false;
           btn.removeAttribute('aria-busy');
@@ -3811,6 +3914,7 @@
         title: 'Sistem',
         items: [
           { id: 'settings', label: 'Pengaturan', icon: 'settings' },
+          { id: 'piket_accounts', label: 'Akun Guru Piket', icon: 'user-cog' },
           { id: 'audit', label: 'Audit Log', icon: 'shield-alert' }
         ]
       }
@@ -3818,11 +3922,24 @@
 
     const ADMIN_MENUS = ADMIN_MENU_GROUPS.flatMap(g => g.items);
 
+    function getVisibleAdminMenuGroups() {
+      if (isPiketRole()) {
+        return [
+          {
+            title: 'Kehadiran',
+            items: ADMIN_MENU_GROUPS[0].items.filter(item => ['dashboard', 'corrections'].includes(item.id))
+          }
+        ];
+      }
+      return ADMIN_MENU_GROUPS;
+    }
+
     // =========================================================================
     // 9A. ROUTING BERBASIS HASH (REFRESH & TOMBOL KEMBALI)
     // =========================================================================
     function normalizeAdminTab(tab) {
       const candidate = String(tab || 'dashboard');
+      if (isPiketRole() && !['dashboard', 'corrections'].includes(candidate)) return 'dashboard';
       return ADMIN_MENUS.some(menu => menu.id === candidate) ? candidate : 'dashboard';
     }
 
@@ -3943,10 +4060,12 @@
           await signOut(fbAuth);
         }
         state.adminUser = null;
+        state.userRole = null;
+        state.userProfile = null;
         if (!IS_PREVIEW) {
-          await dbAdapter.getAll({ includeAdminData: false });
+          await dbAdapter.getAll({ includeAdminData: false, includeCorrectionData: false });
         }
-        showToast('Anda telah keluar dari sesi Admin.', 'info');
+        showToast('Anda telah keluar dari sesi pengelola.', 'info');
         navigateToApp('public', { publicMode: 'idle', replace: true });
       } catch (err) {
         showToast(err.message || 'Gagal keluar dari sesi Admin.', 'error');
@@ -3961,7 +4080,7 @@
 
       confirmDialog({
         title: 'Konfirmasi Tindakan',
-        message: 'Apakah Anda yakin ingin keluar dari sesi admin?',
+        message: 'Apakah Anda yakin ingin keluar dari sesi pengelola?',
         confirmText: 'Ya, Keluar',
         danger: true,
         icon: 'help-circle',
@@ -4084,7 +4203,7 @@
 
       // 1. Update visual active state di desktop sidebar tanpa merombak ulang elemen DOM
       document.querySelectorAll('.admin-nav-btn').forEach(btn => {
-        const isActive = btn.dataset.tab === newTab;
+        const isActive = btn.dataset.tab === normalizedTab;
         const icon = btn.querySelector('i, svg');
         const isCollapsed = state.sidebarCollapsed;
 
@@ -4108,7 +4227,7 @@
       const asideScrollContainer = document.querySelector('aside .overflow-y-auto');
       if (asideScrollContainer) {
         asideScrollContainer.scrollLeft = 0;
-        const activeBtn = document.querySelector(`.admin-nav-btn[data-tab="${newTab}"]`);
+        const activeBtn = document.querySelector(`.admin-nav-btn[data-tab="${normalizedTab}"]`);
         if (activeBtn) {
           const btnTop = activeBtn.offsetTop;
           const btnBottom = btnTop + activeBtn.offsetHeight;
@@ -4124,7 +4243,7 @@
 
       // 3. Update visual active state di mobile floating bottom nav
       document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
-        const isActive = btn.dataset.mobileNav === newTab;
+        const isActive = btn.dataset.mobileNav === normalizedTab;
         btn.className = `mobile-nav-btn flex flex-col items-center justify-center py-1.5 px-3 rounded-xl transition ${
           isActive ? 'text-[#2563EB] bg-[#EFF6FF] font-bold' : 'text-[#475569]'
         }`;
@@ -4141,6 +4260,22 @@
       const cfg = state.settings || getDefaultSettings();
       const jakarta = getJakartaNow();
       const sidebarWidth = state.sidebarCollapsed ? 'lg:w-20' : 'lg:w-64';
+      const visibleMenuGroups = getVisibleAdminMenuGroups();
+      const mobileNavItems = isPiketRole()
+        ? [
+            { id: 'dashboard', label: 'Beranda', icon: 'layout-dashboard' },
+            { id: 'corrections', label: 'Koreksi', icon: 'file-edit' }
+          ]
+        : [
+            { id: 'dashboard', label: 'Beranda', icon: 'layout-dashboard' },
+            { id: 'history', label: 'Absensi', icon: 'clipboard-check' },
+            { id: 'reports', label: 'Rekap', icon: 'bar-chart-3' },
+            { id: 'schedules', label: 'Jadwal', icon: 'calendar-clock' },
+            { id: 'more_drawer', label: 'Menu', icon: 'grid' }
+          ];
+      const roleLabel = isPiketRole() ? 'Guru Piket' : 'Administrator';
+      const profileName = state.userProfile?.displayName || roleLabel;
+      const profileInitials = isPiketRole() ? 'GP' : 'AD';
 
       root.innerHTML = `
         <div class="min-h-screen lg:h-screen lg:overflow-hidden w-full bg-[#F8FAFC] flex flex-col lg:flex-row p-0 lg:p-4 gap-4 pb-24 lg:pb-0">
@@ -4170,7 +4305,7 @@
 
               <!-- Navigation Groups Rapi & Terstruktur -->
               <nav class="${state.sidebarCollapsed ? 'space-y-3' : 'space-y-3.5 pr-1.5'}">
-                ${ADMIN_MENU_GROUPS.map((group, gIdx) => `
+                ${visibleMenuGroups.map((group, gIdx) => `
                   <div class="${state.sidebarCollapsed ? 'space-y-3' : 'space-y-0.5'}">
                     ${state.sidebarCollapsed ? '' : `
                       <p class="px-3 text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] mb-1.5">${group.title}</p>
@@ -4247,10 +4382,10 @@
                 </button>
 
                 <div class="flex flex-nowrap items-center gap-1.5 sm:gap-2.5 pl-1.5 sm:pl-2 border-l border-[#E2E8F0] shrink-0">
-                  <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#2563EB] text-white font-bold text-[11px] sm:text-xs flex items-center justify-center shrink-0 shadow-sm">AD</div>
+                  <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#2563EB] text-white font-bold text-[11px] sm:text-xs flex items-center justify-center shrink-0 shadow-sm">${profileInitials}</div>
                   <div class="hidden md:block text-left">
-                    <p class="text-xs font-bold text-[#0F172A]">Administrator</p>
-                    <p class="text-[10px] text-[#94A3B8] truncate max-w-[140px]">${escapeHtml(state.adminUser?.email || 'admin')}</p>
+                    <p class="text-xs font-bold text-[#0F172A]">${escapeHtml(profileName)}</p>
+                    <p class="text-[10px] text-[#94A3B8] truncate max-w-[140px]">${escapeHtml(roleLabel)}</p>
                   </div>
                   <button id="btn-admin-logout" title="Keluar" class="p-1.5 rounded-xl text-rose-600 bg-rose-50 hover:text-rose-700 hover:bg-rose-100 transition active:scale-90 shrink-0">
                     <i data-lucide="log-out" class="w-4 h-4"></i>
@@ -4270,13 +4405,7 @@
 
           <!-- MOBILE FLOATING BOTTOM NAVIGATION BAR (GLASSMORPHISM) -->
           <nav class="lg:hidden fixed bottom-3 left-3 right-3 z-50 bg-white/90 backdrop-blur-md border border-[#E2E8F0] shadow-xl rounded-2xl px-2 py-1.5 flex items-center justify-around">
-            ${[
-              { id: 'dashboard', label: 'Beranda', icon: 'layout-dashboard' },
-              { id: 'history', label: 'Absensi', icon: 'clipboard-check' },
-              { id: 'reports', label: 'Rekap', icon: 'bar-chart-3' },
-              { id: 'schedules', label: 'Jadwal', icon: 'calendar-clock' },
-              { id: 'more_drawer', label: 'Menu', icon: 'grid' }
-            ].map(item => {
+            ${mobileNavItems.map(item => {
               const isActive = state.adminTab === item.id;
               return `
                 <button data-mobile-nav="${item.id}" class="mobile-nav-btn flex flex-col items-center justify-center py-1.5 px-3 rounded-xl transition ${isActive ? 'text-[#2563EB] bg-[#EFF6FF] font-bold' : 'text-[#475569]'}">
@@ -4345,7 +4474,7 @@
             </button>
           </div>
           <div class="space-y-4">
-            ${ADMIN_MENU_GROUPS.map(group => `
+            ${getVisibleAdminMenuGroups().map(group => `
               <div>
                 <p class="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] mb-1.5 px-1">${group.title}</p>
                 <div class="grid grid-cols-2 gap-2">
@@ -4392,6 +4521,7 @@
         case 'corrections': renderCorrectionsModule(container); break;
         case 'reports': renderReportsModule(container); break;
         case 'settings': renderSettingsModule(container); break;
+        case 'piket_accounts': renderPiketAccountsModule(container); break;
         case 'audit': renderAuditModule(container); break;
         default: renderDashboardModule(container);
       }
@@ -10616,6 +10746,228 @@
     }
 
     // -------------------------------------------------------------------------
+    // MODUL 11A: MANAJEMEN AKUN GURU PIKET (ADMIN ONLY)
+    // -------------------------------------------------------------------------
+    function openPiketAccountModal(account = null) {
+      const isEdit = Boolean(account);
+      openModal(`
+        <div class="p-5 sm:p-6">
+          <div class="flex items-center justify-between gap-3 mb-5">
+            <div>
+              <h3 class="text-lg font-extrabold text-[#0F172A]">${isEdit ? 'Edit Akun Guru Piket' : 'Tambah Akun Guru Piket'}</h3>
+              <p class="text-[11px] text-[#64748B] mt-1">Username dipakai untuk login tanpa menampilkan email Firebase.</p>
+            </div>
+            <button type="button" onclick="closeModal()" class="p-2 rounded-xl bg-[#F8FAFC] hover:bg-[#EFF6FF] text-[#64748B] hover:text-[#2563EB] transition" aria-label="Tutup">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <form id="form-piket-account" class="space-y-4">
+            <div>
+              <label for="piket-account-username" class="block text-xs font-bold text-[#475569] mb-1.5">Username *</label>
+              <input id="piket-account-username" type="text" required minlength="3" maxlength="40" value="${escapeHtml(account?.username || '')}" placeholder="Contoh: piket.ahmad" class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-sm font-medium text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25" />
+              <p class="text-[10px] text-[#94A3B8] mt-1">Gunakan huruf kecil, angka, titik, garis bawah, atau tanda hubung.</p>
+            </div>
+            <div>
+              <label for="piket-account-name" class="block text-xs font-bold text-[#475569] mb-1.5">Nama Guru Piket *</label>
+              <input id="piket-account-name" type="text" required maxlength="100" value="${escapeHtml(account?.displayName || '')}" placeholder="Contoh: Ahmad Fauzi, S.Pd" class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-sm font-medium text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25" />
+            </div>
+            <div>
+              <label for="piket-account-password" class="block text-xs font-bold text-[#475569] mb-1.5">${isEdit ? 'Password Baru (Opsional)' : 'Password *'}</label>
+              <div class="relative">
+                <input id="piket-account-password" type="password" ${isEdit ? '' : 'required'} minlength="8" maxlength="128" placeholder="Minimal 8 karakter" class="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-sm font-medium text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25" />
+                <button type="button" id="btn-toggle-piket-password" class="absolute inset-y-0 right-0 px-3 text-[#94A3B8] hover:text-[#2563EB] transition" aria-label="Tampilkan password">
+                  <i data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+            <div class="pt-3 border-t border-[#E2E8F0] flex justify-end gap-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] text-xs font-bold text-[#475569] transition">Batal</button>
+              <button id="btn-save-piket-account" type="submit" class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold transition shadow-sm inline-flex items-center justify-center gap-2">${isEdit ? 'Simpan Perubahan' : 'Buat Akun'}</button>
+            </div>
+          </form>
+        </div>
+      `, 'max-w-md');
+
+      const passwordInput = document.getElementById('piket-account-password');
+      const passwordButton = document.getElementById('btn-toggle-piket-password');
+      passwordButton?.addEventListener('click', () => {
+        const show = passwordInput.type === 'password';
+        passwordInput.type = show ? 'text' : 'password';
+        passwordButton.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+        passwordButton.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        if (window.lucide) lucide.createIcons({ root: passwordButton });
+      });
+
+      document.getElementById('form-piket-account').onsubmit = async (event) => {
+        event.preventDefault();
+        const button = document.getElementById('btn-save-piket-account');
+        const stopLoading = startButtonLoading(button, isEdit ? 'Menyimpan...' : 'Membuat Akun...');
+        try {
+          const payload = {
+            username: document.getElementById('piket-account-username').value.trim(),
+            displayName: document.getElementById('piket-account-name').value.trim(),
+            password: passwordInput.value
+          };
+          if (isEdit) payload.uid = account.uid;
+          await callPiketAccountsApi(isEdit ? 'update' : 'create', payload);
+          await recordAuditLog({
+            aksi: isEdit ? 'UPDATE_PIKET_ACCOUNT' : 'CREATE_PIKET_ACCOUNT',
+            entitas: 'staff_accounts',
+            target_id: isEdit ? account.uid : payload.username,
+            detail_perubahan: isEdit
+              ? `Memperbarui akun Guru Piket ${payload.username}`
+              : `Membuat akun Guru Piket ${payload.username}`
+          });
+          closeModal();
+          showToast(isEdit ? 'Akun Guru Piket berhasil diperbarui.' : 'Akun Guru Piket berhasil dibuat.', 'success');
+          renderPiketAccountsModule(document.getElementById('admin-content-area'));
+        } catch (error) {
+          showToast(error.message || 'Akun Guru Piket gagal disimpan.', 'error');
+        } finally {
+          stopLoading();
+        }
+      };
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderPiketAccountsModule(container) {
+      if (!isAdminRole()) {
+        switchAdminTab('dashboard');
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="space-y-4 animate-fade-up">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-2xl font-bold text-[#0F172A] tracking-tight">Akun Guru Piket</h2>
+              <p class="text-xs text-[#64748B] mt-1">Setiap akun mencatat identitas petugas pada Audit Log.</p>
+            </div>
+            <button id="btn-add-piket-account" type="button" class="px-3.5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold shadow-sm transition inline-flex items-center justify-center gap-1.5">
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+              Tambah Akun
+            </button>
+          </div>
+          <div id="piket-accounts-content" class="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-sm border border-[#E2E8F0]">
+            <div class="py-12 text-center text-xs text-[#64748B]">Memuat akun Guru Piket...</div>
+          </div>
+        </div>
+      `;
+      if (window.lucide) lucide.createIcons();
+      document.getElementById('btn-add-piket-account').onclick = () => openPiketAccountModal();
+
+      callPiketAccountsApi('list').then(result => {
+        state.piketAccounts = result.accounts || [];
+        const content = document.getElementById('piket-accounts-content');
+        if (!content) return;
+        content.innerHTML = state.piketAccounts.length === 0
+          ? renderEmptyState({ icon: 'user-cog', title: 'Belum Ada Akun Guru Piket', description: 'Tambahkan akun untuk guru yang bertugas piket.' })
+          : `
+            <div class="overflow-x-auto">
+              <table class="w-full min-w-[680px] text-left">
+                <thead>
+                  <tr class="bg-[#2563EB] text-white text-xs font-semibold">
+                    <th class="py-3 px-3 rounded-l-xl">No.</th>
+                    <th class="py-3 px-3">Nama Guru</th>
+                    <th class="py-3 px-3">Username</th>
+                    <th class="py-3 px-3 text-center">Status</th>
+                    <th class="py-3 px-3 text-center rounded-r-xl">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#F1F5F9] text-xs text-[#0F172A]">
+                  ${state.piketAccounts.map((account, index) => `
+                    <tr class="hover:bg-[#F8FAFC]/70 transition">
+                      <td class="py-3 px-3 text-[#64748B]">${index + 1}</td>
+                      <td class="py-3 px-3 font-semibold">${escapeHtml(account.displayName)}</td>
+                      <td class="py-3 px-3 font-mono text-[#2563EB]">${escapeHtml(account.username)}</td>
+                      <td class="py-3 px-3 text-center">
+                        <span class="px-2 py-1 rounded-lg text-[10px] font-bold ${account.status === 'aktif' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${account.status === 'aktif' ? 'Aktif' : 'Nonaktif'}</span>
+                      </td>
+                      <td class="py-3 px-3">
+                        <div class="flex items-center justify-center gap-1.5">
+                          <button data-piket-edit="${escapeHtml(account.uid)}" data-tooltip="Edit akun" class="btn-edit-corr w-8 h-8 rounded-lg bg-[#EFF6FF] hover:bg-[#2563EB] text-[#2563EB] hover:text-white inline-flex items-center justify-center transition"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                          <button data-piket-status="${escapeHtml(account.uid)}" data-tooltip="${account.status === 'aktif' ? 'Nonaktifkan akun' : 'Aktifkan akun'}" class="btn-icon-smooth w-8 h-8 rounded-lg ${account.status === 'aktif' ? 'bg-amber-50 text-amber-700 hover:bg-amber-500' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-500'} hover:text-white inline-flex items-center justify-center transition"><i data-lucide="${account.status === 'aktif' ? 'user-round-x' : 'user-round-check'}" class="w-4 h-4"></i></button>
+                          <button data-piket-delete="${escapeHtml(account.uid)}" data-tooltip="Hapus akun" class="btn-del-corr w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white inline-flex items-center justify-center transition"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                        </div>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+        if (window.lucide) lucide.createIcons({ root: content });
+        content.querySelectorAll('[data-piket-edit]').forEach(button => {
+          button.onclick = () => openPiketAccountModal(state.piketAccounts.find(account => account.uid === button.dataset.piketEdit));
+        });
+        content.querySelectorAll('[data-piket-status]').forEach(button => {
+          button.onclick = () => {
+            const account = state.piketAccounts.find(item => item.uid === button.dataset.piketStatus);
+            if (!account) return;
+            const nextStatus = account.status === 'aktif' ? 'nonaktif' : 'aktif';
+            confirmDialog({
+              title: nextStatus === 'aktif' ? 'Aktifkan Akun' : 'Nonaktifkan Akun',
+              message: `${nextStatus === 'aktif' ? 'Akun' : 'Akses akun'} ${account.displayName} akan ${nextStatus === 'aktif' ? 'diaktifkan kembali' : 'dinonaktifkan'}. Lanjutkan?`,
+              confirmText: nextStatus === 'aktif' ? 'Ya, Aktifkan' : 'Ya, Nonaktifkan',
+              danger: nextStatus !== 'aktif',
+              icon: nextStatus === 'aktif' ? 'user-round-check' : 'user-round-x',
+              onConfirm: async () => {
+                try {
+                  await callPiketAccountsApi('update', { uid: account.uid, status: nextStatus });
+                  await recordAuditLog({
+                    aksi: nextStatus === 'aktif' ? 'ACTIVATE_PIKET_ACCOUNT' : 'DISABLE_PIKET_ACCOUNT',
+                    entitas: 'staff_accounts',
+                    target_id: account.uid,
+                    detail_perubahan: `${nextStatus === 'aktif' ? 'Mengaktifkan' : 'Menonaktifkan'} akun Guru Piket ${account.username}`
+                  });
+                  showToast(`Akun ${account.username} berhasil ${nextStatus === 'aktif' ? 'diaktifkan' : 'dinonaktifkan'}.`, 'success');
+                  renderPiketAccountsModule(document.getElementById('admin-content-area'));
+                } catch (error) {
+                  showToast(error.message || 'Status akun gagal diubah.', 'error');
+                }
+              }
+            });
+          };
+        });
+        content.querySelectorAll('[data-piket-delete]').forEach(button => {
+          button.onclick = () => {
+            const account = state.piketAccounts.find(item => item.uid === button.dataset.piketDelete);
+            if (!account) return;
+            confirmDialog({
+              title: 'Hapus Akun Guru Piket',
+              message: `Akun ${account.displayName} akan dihapus. Riwayat Audit Log tetap dipertahankan. Lanjutkan?`,
+              confirmText: 'Ya, Hapus',
+              danger: true,
+              icon: 'trash-2',
+              onConfirm: async () => {
+                try {
+                  await callPiketAccountsApi('delete', { uid: account.uid });
+                  await recordAuditLog({
+                    aksi: 'DELETE_PIKET_ACCOUNT',
+                    entitas: 'staff_accounts',
+                    target_id: account.uid,
+                    detail_perubahan: `Menghapus akun Guru Piket ${account.username}`
+                  });
+                  showToast('Akun Guru Piket berhasil dihapus.', 'success');
+                  renderPiketAccountsModule(document.getElementById('admin-content-area'));
+                } catch (error) {
+                  showToast(error.message || 'Akun gagal dihapus.', 'error');
+                }
+              }
+            });
+          };
+        });
+      }).catch(error => {
+        const content = document.getElementById('piket-accounts-content');
+        if (content) {
+          content.innerHTML = `<div class="py-10 text-center text-xs font-semibold text-rose-600">${escapeHtml(error.message || 'Data akun Guru Piket gagal dimuat.')}</div>`;
+        }
+      });
+    }
+
+    // -------------------------------------------------------------------------
     // MODUL 12: AUDIT LOG KEAMANAN & HISTORI PERUBAHAN
     // -------------------------------------------------------------------------
     function renderAuditModule(container) {
@@ -10830,8 +11182,12 @@
             if (user) {
               try {
                 state.adminUser = { uid: user.uid, email: user.email };
-                await dbAdapter.getAll({ includeAdminData: true });
-                await dbAdapter.syncPublicTeacherIndex();
+                await hydrateAuthenticatedRole(user);
+                await dbAdapter.getAll({
+                  includeAdminData: isAdminRole(),
+                  includeCorrectionData: isAdminRole() || isPiketRole()
+                });
+                if (isAdminRole()) await dbAdapter.syncPublicTeacherIndex();
                 state.authReady = true;
 
                 const parsedLocation = parseAppLocation();
@@ -10847,6 +11203,8 @@
               } catch (err) {
                 console.error('Admin session initialization error:', err);
                 state.adminUser = null;
+                state.userRole = null;
+                state.userProfile = null;
                 state.authReady = true;
                 await signOut(fbAuth).catch(() => {});
                 if (state.route === 'admin' || parseAppLocation().route === 'admin') {
@@ -10857,6 +11215,8 @@
               }
             } else {
               state.adminUser = null;
+              state.userRole = null;
+              state.userProfile = null;
               state.authReady = true;
               if (parseAppLocation().route === 'admin' || state.route === 'admin') {
                 state.route = 'login';
