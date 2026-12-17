@@ -1156,6 +1156,72 @@
       });
     }
 
+    function getRomanOrNumericLevel(value) {
+      const text = String(value || '').trim().toUpperCase();
+      const numericMatch = text.match(/\b(1[0-2]|[1-9])\b/);
+      if (numericMatch) return Number(numericMatch[1]);
+
+      const romanValues = {
+        XII: 12, XI: 11, X: 10, IX: 9, VIII: 8, VII: 7,
+        VI: 6, V: 5, IV: 4, III: 3, II: 2, I: 1
+      };
+      const romanMatch = text.match(/\b(XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\b/);
+      return romanMatch ? romanValues[romanMatch[1]] : Number.POSITIVE_INFINITY;
+    }
+
+    function sortClassesByLevel(classes = []) {
+      return [...classes].sort((a, b) => {
+        const levelA = getRomanOrNumericLevel(a?.tingkat_kelas || a?.nama_kelas);
+        const levelB = getRomanOrNumericLevel(b?.tingkat_kelas || b?.nama_kelas);
+        if (levelA !== levelB) return levelA - levelB;
+
+        const nameOrder = String(a?.nama_kelas || '').localeCompare(
+          String(b?.nama_kelas || ''),
+          'id',
+          { numeric: true, sensitivity: 'base' }
+        );
+        if (nameOrder !== 0) return nameOrder;
+        return String(a?.id || '').localeCompare(String(b?.id || ''), 'id', { sensitivity: 'base' });
+      });
+    }
+
+    function sortSchoolYears(schoolYears = []) {
+      const getStartYear = value => {
+        const match = String(value || '').match(/(19|20)\d{2}/);
+        return match ? Number(match[0]) : 0;
+      };
+
+      return [...schoolYears].sort((a, b) => {
+        if (Boolean(a?.is_active) !== Boolean(b?.is_active)) return a?.is_active ? -1 : 1;
+        const yearOrder = getStartYear(b?.tahun_ajaran) - getStartYear(a?.tahun_ajaran);
+        if (yearOrder !== 0) return yearOrder;
+        return String(b?.tahun_ajaran || '').localeCompare(String(a?.tahun_ajaran || ''), 'id', { numeric: true });
+      });
+    }
+
+    function sortSchedulesByDayAndTime(schedules = []) {
+      const dayOrder = { Senin: 1, Selasa: 2, Rabu: 3, Kamis: 4, Jumat: 5, Sabtu: 6, Minggu: 7 };
+      return [...schedules].sort((a, b) => {
+        const dayCompare = (dayOrder[a?.hari] || 99) - (dayOrder[b?.hari] || 99);
+        if (dayCompare !== 0) return dayCompare;
+
+        const timeCompare = timeToMinutes(a?.jam_mulai) - timeToMinutes(b?.jam_mulai);
+        if (timeCompare !== 0) return timeCompare;
+
+        const getSlotStart = value => Number(String(value || '').split(/[-–]/)[0].trim()) || 0;
+        const slotCompare = getSlotStart(a?.jam_ke) - getSlotStart(b?.jam_ke);
+        if (slotCompare !== 0) return slotCompare;
+
+        const teacherA = state.teachers.find(t => t.id === a?.teacher_id);
+        const teacherB = state.teachers.find(t => t.id === b?.teacher_id);
+        return String(teacherA?.kode_guru || teacherA?.nama_lengkap || '').localeCompare(
+          String(teacherB?.kode_guru || teacherB?.nama_lengkap || ''),
+          'id',
+          { numeric: true, sensitivity: 'base' }
+        );
+      });
+    }
+
     function getSubjectInputOrder(subject, fallbackIndex = 0) {
       const order = Number(subject?.urutan_input);
       return Number.isFinite(order) && order > 0 ? order : fallbackIndex + 1;
@@ -1476,12 +1542,12 @@
             }
           }
           state.settings = store.settings;
-          state.schoolYears = store.schoolYears || [];
-          state.subjects = store.subjects || [];
-          state.classes = store.classes || [];
-          state.teachers = store.teachers || [];
+          state.schoolYears = sortSchoolYears(store.schoolYears || []);
+          state.subjects = sortSubjectsByInputOrder(store.subjects || []);
+          state.classes = sortClassesByLevel(store.classes || []);
+          state.teachers = sortTeachersByCode(store.teachers || []);
           state.qrTokens = store.qrTokens || [];
-          state.schedules = (store.schedules || []).map(normalizeKbmEntity);
+          state.schedules = sortSchedulesByDayAndTime((store.schedules || []).map(normalizeKbmEntity));
           state.attendanceRecords = (store.attendanceRecords || []).map(normalizeKbmEntity);
           state.auditLogs = store.auditLogs || [];
           return;
@@ -1506,11 +1572,11 @@
         ]);
 
         state.settings = sSnap.exists() ? sSnap.data() : getDefaultSettings();
-        state.schoolYears = sySnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        state.subjects = subSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        state.classes = clsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        state.teachers = tSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        state.schedules = schSnap.docs.map(d => normalizeKbmEntity({ id: d.id, ...d.data() }));
+        state.schoolYears = sortSchoolYears(sySnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        state.subjects = sortSubjectsByInputOrder(subSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        state.classes = sortClassesByLevel(clsSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        state.teachers = sortTeachersByCode(tSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        state.schedules = sortSchedulesByDayAndTime(schSnap.docs.map(d => normalizeKbmEntity({ id: d.id, ...d.data() })));
 
         // Data sensitif/administratif hanya dimuat setelah Admin terverifikasi.
         state.qrTokens = [];
@@ -5478,7 +5544,7 @@
       document.getElementById('btn-add-teacher').onclick = () => openTeacherFormModal(null);
       document.getElementById('btn-teacher-import-excel').onclick = () => openTeacherExcelImportModal();
       document.getElementById('btn-teacher-export-excel').onclick = () => exportTeachersToExcel();
-      document.getElementById('btn-print-all-qr').onclick = () => printTeacherQrCards(state.teachers.filter(t => t.status === 'aktif'));
+      document.getElementById('btn-print-all-qr').onclick = () => printTeacherQrCards(sortTeachersByCode(state.teachers.filter(t => t.status === 'aktif')));
 
       document.getElementById('teacher-page-size').onchange = (e) => {
         state.teacherPageSize = Number(e.target.value) || 10;
@@ -5986,7 +6052,7 @@
         return;
       }
       const headers = ['No.', 'Kode Guru', 'Nama Lengkap', 'L/P', 'NIP', 'NUPTK', 'Status Guru', 'Nomor HP', 'Alamat'];
-      const rows = state.teachers.map((t, idx) => [
+      const rows = sortTeachersByCode(state.teachers).map((t, idx) => [
         idx + 1,
         t.kode_guru || '',
         t.nama_lengkap || '',
@@ -6721,7 +6787,7 @@
 
       function getFilteredClasses() {
         const q = (state.classSearch || state.searchGlobal || '').trim().toLowerCase();
-        return state.classes.filter(c => {
+        return sortClassesByLevel(state.classes).filter(c => {
           return !q ||
             (c.nama_kelas || '').toLowerCase().includes(q) ||
             (c.tingkat_kelas || '').toLowerCase().includes(q);
@@ -6968,7 +7034,7 @@
 
       function getFilteredSchoolYears() {
         const q = (state.schoolYearSearch || state.searchGlobal || '').trim().toLowerCase();
-        return state.schoolYears.filter(sy => {
+        return sortSchoolYears(state.schoolYears).filter(sy => {
           return !q || (sy.tahun_ajaran || '').toLowerCase().includes(q);
         });
       }
@@ -7267,7 +7333,7 @@
       let currentPage = Number(state.schedulePage) || 1;
 
       function getBaseSchedules() {
-        return state.schedules
+        return sortSchedulesByDayAndTime(state.schedules
           .filter(s => {
             if (activeYear && s.school_year_id !== activeYear.id) return false;
             if (state.scheduleViewMode === 'daily' && s.hari !== state.scheduleFilterDay) return false;
@@ -7276,8 +7342,7 @@
             if (state.scheduleFilterClass !== 'all' && s.class_id !== state.scheduleFilterClass) return false;
             if (state.scheduleFilterSubject !== 'all' && s.subject_id !== state.scheduleFilterSubject) return false;
             return true;
-          })
-          .sort((a, b) => timeToMinutes(a.jam_mulai) - timeToMinutes(b.jam_mulai));
+          }));
       }
 
       function getFilteredDailySchedules() {
@@ -7471,19 +7536,19 @@
               <div>
                 <select id="sch-f-teacher" class="w-full px-3 py-2 rounded-lg bg-white text-xs font-medium text-[#0F172A] border border-[#CBD5E1] focus:outline-none focus:border-[#2563EB] cursor-pointer">
                   <option value="all">Semua Guru</option>
-                  ${state.teachers.map(t => `<option value="${t.id}" ${state.scheduleFilterTeacher === t.id ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
+                  ${sortTeachersByCode(state.teachers).map(t => `<option value="${t.id}" ${state.scheduleFilterTeacher === t.id ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
                 </select>
               </div>
               <div>
                 <select id="sch-f-class" class="w-full px-3 py-2 rounded-lg bg-white text-xs font-medium text-[#0F172A] border border-[#CBD5E1] focus:outline-none focus:border-[#2563EB] cursor-pointer">
                   <option value="all">Semua Kelas</option>
-                  ${state.classes.map(c => `<option value="${c.id}" ${state.scheduleFilterClass === c.id ? 'selected' : ''}>${escapeHtml(c.nama_kelas)}</option>`).join('')}
+                  ${sortClassesByLevel(state.classes).map(c => `<option value="${c.id}" ${state.scheduleFilterClass === c.id ? 'selected' : ''}>${escapeHtml(c.nama_kelas)}</option>`).join('')}
                 </select>
               </div>
               <div>
                 <select id="sch-f-subject" class="w-full px-3 py-2 rounded-lg bg-white text-xs font-medium text-[#0F172A] border border-[#CBD5E1] focus:outline-none focus:border-[#2563EB] cursor-pointer">
                   <option value="all">Semua Mapel</option>
-                  ${state.subjects.map(s => `<option value="${s.id}" ${state.scheduleFilterSubject === s.id ? 'selected' : ''}>${escapeHtml(s.nama_mapel)}</option>`).join('')}
+                  ${sortSubjectsByInputOrder(state.subjects).map(s => `<option value="${s.id}" ${state.scheduleFilterSubject === s.id ? 'selected' : ''}>${escapeHtml(s.nama_mapel)}</option>`).join('')}
                 </select>
               </div>
             </div>
@@ -7651,7 +7716,7 @@
               <div>
                 <label class="block text-xs font-bold text-[#475569] mb-1">Kelas *</label>
                 <select id="sch-class" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30">
-                  ${state.classes.filter(c => c.status === 'aktif').map(c => `<option value="${c.id}" ${sch?.class_id === c.id ? 'selected' : ''}>${escapeHtml(c.nama_kelas)}</option>`).join('')}
+                  ${sortClassesByLevel(state.classes.filter(c => c.status === 'aktif')).map(c => `<option value="${c.id}" ${sch?.class_id === c.id ? 'selected' : ''}>${escapeHtml(c.nama_kelas)}</option>`).join('')}
                 </select>
               </div>
             </div>
@@ -8233,15 +8298,17 @@
           return;
         }
         const cfg = state.settings || getDefaultSettings();
-        const activeTeachers = (state.teachers || []).filter(t => t.status !== 'nonaktif');
+        const activeTeachers = sortTeachersByCode((state.teachers || []).filter(t => t.status !== 'nonaktif'));
         const t1 = activeTeachers[0]?.kode_guru || 'GR-001';
         const t2 = activeTeachers[1]?.kode_guru || t1;
         const t3 = activeTeachers[2]?.kode_guru || t1;
-        const s1 = state.subjects?.[0]?.kode_mapel || 'MTK';
-        const s2 = state.subjects?.[1]?.kode_mapel || s1;
-        const s3 = state.subjects?.[2]?.kode_mapel || s1;
-        const c1 = state.classes?.[0]?.nama_kelas || 'VII A';
-        const c2 = state.classes?.[1]?.nama_kelas || c1;
+        const orderedSubjects = sortSubjectsByInputOrder(state.subjects || []);
+        const orderedClasses = sortClassesByLevel(state.classes || []);
+        const s1 = orderedSubjects[0]?.kode_mapel || 'MTK';
+        const s2 = orderedSubjects[1]?.kode_mapel || s1;
+        const s3 = orderedSubjects[2]?.kode_mapel || s1;
+        const c1 = orderedClasses[0]?.nama_kelas || 'VII A';
+        const c2 = orderedClasses[1]?.nama_kelas || c1;
 
         const headers = ['kode_guru', 'hari', 'kode_mapel', 'nama_kelas', 'jam_ke', 'jam_mulai', 'jam_selesai'];
         const sampleRows = [
@@ -8268,8 +8335,8 @@
         ];
 
         const teacherRefRows = activeTeachers.map((t, i) => [String(i + 1), t.kode_guru, t.nama_lengkap, 'AKTIF']);
-        const subjectRefRows = (state.subjects || []).map((s, i) => [String(i + 1), s.kode_mapel, s.nama_mapel, '']);
-        const classRefRows = (state.classes || []).map((c, i) => [String(i + 1), c.nama_kelas, `Tingkat ${c.tingkat || '-'}`, '']);
+        const subjectRefRows = orderedSubjects.map((s, i) => [String(i + 1), s.kode_mapel, s.nama_mapel, '']);
+        const classRefRows = orderedClasses.map((c, i) => [String(i + 1), c.nama_kelas, `Tingkat ${c.tingkat_kelas || c.tingkat || '-'}`, '']);
         const slotRefRows = getLessonSlotsForDay('Senin').map(sl => [`Jam ke-${sl.jam_ke}`, sl.jam_mulai, sl.jam_selesai, 'Acuan Slot Jam Pelajaran']);
 
         const wsGuide = buildGuideAndReferenceSheet(
@@ -8972,7 +9039,7 @@
                 <label class="block text-[11px] font-semibold text-[#475569] mb-1">Guru</label>
                 <select id="hf-teacher" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB]">
                   <option value="all">Semua Guru</option>
-                  ${state.teachers.map(t => `<option value="${t.id}" ${state.historyFilterTeacher === t.id ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
+                  ${sortTeachersByCode(state.teachers).map(t => `<option value="${t.id}" ${state.historyFilterTeacher === t.id ? 'selected' : ''}>${escapeHtml(t.nama_lengkap)}</option>`).join('')}
                 </select>
               </div>
 
